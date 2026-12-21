@@ -1,0 +1,5 @@
+# Not part of the addon
+Claude outputs/
+*.zip
+.DS_Store
+Thumbs.db

@@ -1,0 +1,990 @@
+-- Shieldshard: conduct in war (Rule, Section VI). Watching foes, Anathema, Blood Debts.
+--
+-- Forever closes the combat log to addons, so the shard learns about foes from what it can see
+-- (nameplates, target, mouseover, and whom they are targeting) and about deaths from the game's chat
+-- lines: "You have slain X!", "X dies." and "X dies, honorable kill...".
+local ADDON, ns = ...
+
+local War = {}
+ns.War = War
+
+local R = ns.Rules
+
+----------------------------------------------------------------------
+-- Foes seen
+----------------------------------------------------------------------
+-- name -> { level, faction, guild, class, hostile, seen, struck (they targeted me or a brother),
+--           struckMe (they targeted me) }
+War.foes = {}
+
+local function myFaction() return UnitFactionGroup and UnitFactionGroup("player") end
+
+local function zone()
+  local z = GetZoneText and GetZoneText() or ""
+  local s = GetSubZoneText and GetSubZoneText() or ""
+  if s ~= "" and s ~= z then return s .. ", " .. z end
+  return z
+end
+War.Zone = zone
+-- the zone alone, without its sub-zone ("Arathi Highlands")
+local function mainZone()
+  local z = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or ""
+  if ns.IsSecret(z) then return "" end
+  return z
+end
+War.MainZone = mainZone
+
+local function learn(unit)
+  if not (UnitExists and UnitExists(unit)) or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return nil end
+  local name = ns.UnitFullName(unit)
+  if not name or name == "" then return nil end
+  local faction = UnitFactionGroup(unit)
+  if ns.IsSecret(faction) then faction = nil end
+  local hostile = (faction ~= nil and faction ~= myFaction()) or (UnitIsEnemy and UnitIsEnemy("player", unit)) or false
+  if ns.IsSecret(hostile) then hostile = faction ~= nil and faction ~= myFaction() end
+  local f = War.foes[name] or {}
+  War.foes[name] = f
+  f.name, f.faction, f.hostile, f.seen = name, faction, hostile and true or false, ns.Now()
+  local lvl = UnitLevel(unit)
+  if type(lvl) == "number" and not ns.IsSecret(lvl) then f.level = lvl end
+  local g = GetGuildInfo and GetGuildInfo(unit)
+  if type(g) == "string" and not ns.IsSecret(g) then f.guild = g end
+  local _, classFile = UnitClass(unit)
+  if type(classFile) == "string" and not ns.IsSecret(classFile) then f.class = classFile end
+  -- whom are they fighting?
+  if f.hostile then
+    local tu = unit .. "target"
+    if UnitExists(tu) and UnitIsPlayer(tu) then
+      if UnitIsUnit(tu, "player") then
+        f.struck, f.struckMe = ns.Now(), ns.Now()
+      else
+        local tn = ns.UnitFullName(tu)
+        if tn and ns.IsGuildmate(tn) then
+          f.struck = ns.Now()
+        elseif tn and UnitFactionGroup(tu) == myFaction() then
+          -- hunting an Alliance traveller outside the Order: mine to defend
+          f.prey, f.huntAt = tn, ns.Now()
+        end
+      end
+    end
+  end
+  return f, name
+end
+War.Learn = learn
+
+function War.Foe(name)
+  if War.foes[name] then return War.foes[name] end
+  -- chat lines may give only the first name: take the most recently seen foe with that first name
+  local best
+  for n, f in pairs(War.foes) do
+    if ns.SameName(n, name) and (not best or (f.seen or 0) > (best.seen or 0)) then best = f end
+  end
+  return best
+end
+
+----------------------------------------------------------------------
+-- Anathema (declared by the High Clerist)
+----------------------------------------------------------------------
+-- The Anathema matching a foe (by name, or by guild), or nil.
+function War.AnathemaFor(name, guild)
+  for key, d in ns.Data.Each("anathema") do
+    if d.name and d.name ~= "" and ns.SameName(d.name, name) then return key, d end
+    if d.guild and d.guild ~= "" and guild and d.guild:lower() == guild:lower() then return key, d end
+  end
+  return nil
+end
+
+function War.Declare(name, guild, reason)
+  if not ns.IsHighClerist(ns.PlayerName()) then return false, "Only the High Clerist may declare Anathema." end
+  name, guild = ns.Clean(name, 60), ns.Clean(guild, 60)
+  if name == "" and guild == "" then return false, "Name a foe or a guild." end
+  local ok = ns.Data.Put("anathema", ns.NewId(), { name = name ~= "" and ns.Name(name) or nil, guild = guild ~= "" and guild or nil,
+    reason = ns.Clean(reason, 200), by = ns.PlayerName(), at = ns.Now() })
+  if ok then
+    ns.Data.Chronicle("anathema", "The High Clerist declared " .. (name ~= "" and name or ("the guild <" .. guild .. ">")) ..
+      " Anathema" .. (reason and reason ~= "" and (": " .. reason) or "."))
+  end
+  return ok
+end
+
+function War.Lift(key)
+  local d = ns.Data.Get("anathema", key)
+  if not d or not ns.IsHighClerist(ns.PlayerName()) then return false end
+  local ok = ns.Data.Delete("anathema", key)
+  if ok then ns.Data.Chronicle("anathema", "The Anathema on " .. (d.name or ("<" .. tostring(d.guild) .. ">")) .. " is lifted.") end
+  return ok
+end
+
+----------------------------------------------------------------------
+-- Blood Debts
+----------------------------------------------------------------------
+function War.OpenDebts()
+  local list, t = {}, ns.Now()
+  for key, d in ns.Data.Each("debts") do
+    if t - (d.at or 0) < R.DEBT_HOURS * 3600 and not ns.Grace.Settled("debt", key) then
+      list[#list + 1] = { key = key, d = d }
+    end
+  end
+  table.sort(list, function(a, b) return (a.d.at or 0) > (b.d.at or 0) end)
+  return list
+end
+
+function War.RecentDebts(days)
+  local list, t = {}, ns.Now()
+  for key, d in ns.Data.Each("debts") do
+    if t - (d.at or 0) < (days or 7) * 86400 then
+      local settled, by = ns.Grace.Settled("debt", key)
+      list[#list + 1] = { key = key, d = d, settled = settled, by = by, expired = t - (d.at or 0) >= R.DEBT_HOURS * 3600 }
+    end
+  end
+  table.sort(list, function(a, b) return (a.d.at or 0) > (b.d.at or 0) end)
+  return list
+end
+
+function War.DebtFor(name)
+  for _, e in ipairs(War.OpenDebts()) do
+    if ns.SameName(e.d.slayer, name) then return e.key, e.d end
+  end
+  return nil
+end
+
+local function declareDebt(slayer, how)
+  slayer = ns.Name(slayer)
+  if slayer == "" or ns.IsGuildmate(slayer) then return false end
+  local me = ns.PlayerName()
+  -- one open debt per slayer per victim
+  for _, e in ipairs(War.OpenDebts()) do
+    if ns.SameName(e.d.slayer, slayer) and ns.SameName(e.d.victim, me) then return false end
+  end
+  local foe = War.Foe(slayer)
+  local ok = ns.Data.Put("debts", ns.NewId(), { victim = me, slayer = slayer, zone = zone(), at = ns.Now(),
+    level = foe and foe.level, guild = foe and foe.guild, how = how })
+  if ok then
+    ns.Announce("Blood Debt: " .. slayer .. " slew you. The Order will answer for a day.", 0.9, 0.25, 0.2, "dark")
+  end
+  return ok
+end
+
+-- "/shard debt First Surname": name the slayer yourself when the shard could not tell.
+function War.DeclareDebtByHand(name)
+  name = ns.Trim(name or "")
+  if name == "" then
+    local f = War.LastAttacker(120)
+    if f then name = f.name else ns.Print("Name your slayer: /shard debt First Surname"); return end
+  end
+  if not declareDebt(name, "named") then ns.Print("No Blood Debt written (a guildmate, or a debt already stands).") end
+end
+
+-- The Horde player most recently seen targeting me within `secs`.
+function War.LastAttacker(secs)
+  local best, t = nil, ns.Now()
+  for _, f in pairs(War.foes) do
+    if f.hostile and f.struckMe and t - f.struckMe < (secs or 15) and (not best or f.struckMe > best.struckMe) then best = f end
+  end
+  return best
+end
+
+-- I died. The slayer is the Horde player I was fighting: my own target if it was one, otherwise the last
+-- one seen targeting me.
+function War.OnMyDeath()
+  local f
+  if UnitExists("target") and UnitIsPlayer("target") then
+    local tf = learn("target")
+    if tf and tf.hostile and ns.Now() - (tf.struckMe or 0) < 30 then f = tf end
+  end
+  f = f or War.LastAttacker(15)
+  if f then
+    declareDebt(f.name, "seen")
+  else
+    ns.Print("If the Horde slew you, name your slayer for a Blood Debt: /shard debt First Surname")
+  end
+  if f and ns.Shrines then ns.Shrines.OnSlain(f.name) elseif ns.Shrines and ns.Shrines.vigil then ns.Shrines.StopVigil("you fell") end
+  -- the Relic falls with its bearer
+  local rel = War.Relic()
+  if f and rel.state == "borne" and ns.SameName(rel.bearer, ns.PlayerName()) then
+    ns.Data.Put("relic", "relic", { state = "lost", bearer = ns.PlayerName(), lostBy = ns.PlayerName(), takenBy = f.name,
+      zone = zone(), fellZone = mainZone(), fellAt = ns.Shrines and ns.Shrines.Pos and ns.Shrines.Pos() or nil, at = ns.Now(), losses = relicLosses("open") })
+    ns.Announce("The Grail is lost! " .. f.name .. " took it. Until it's home every shrine is dark and the Order's Grace counts half. Slay them, or seek it where it fell.",
+      1, 0.25, 0.2, "horn")
+    ns.Data.Chronicle("relic", f.name .. " slew " .. ns.PlayerName() .. " and took " .. R.RELIC_NAME .. " in " .. zone() .. ".")
+  end
+end
+
+----------------------------------------------------------------------
+-- Worthy Foes (officers keep the Roll) and the Relic
+----------------------------------------------------------------------
+function War.WorthyFor(name)
+  for key, d in ns.Data.Each("worthy") do
+    if ns.SameName(d.name, name) then return key, d end
+  end
+  return nil
+end
+
+function War.AddWorthy(name, note)
+  if not ns.IAmOfficer() then return false, "Officers keep the Roll of Worthy Foes." end
+  name = ns.Name(ns.Clean(name, 60))
+  if name == "" then return false, "Name the foe." end
+  if War.WorthyFor(name) then return false, name .. " is already on the Roll." end
+  local f = War.Foe(name)
+  local ok = ns.Data.Put("worthy", ns.NewId(), { name = name, guild = f and f.guild, note = ns.Clean(note, 160), by = ns.PlayerName(), at = ns.Now() })
+  if ok then ns.Data.Chronicle("worthy", name .. " was entered on the Roll of Worthy Foes" .. (note and note ~= "" and (": " .. note) or ".")) end
+  return ok
+end
+
+function War.StrikeWorthy(key)
+  local d = ns.Data.Get("worthy", key)
+  if not d or not ns.IAmOfficer() then return false end
+  local ok = ns.Data.Delete("worthy", key)
+  if ok then ns.Data.Chronicle("worthy", d.name .. " was struck from the Roll of Worthy Foes.") end
+  return ok
+end
+
+-- { state = "kept" | "borne" | "lost", bearer, takenBy, ..., losses = { { from, to } } }
+function War.Relic()
+  return ns.Data.Get("relic", "relic") or { state = "kept" }
+end
+
+-- Every Relic row carries the history of its losses, so any shard can tell when the Horde held it.
+-- open: a new loss starts now; close: the open loss ends now.
+local function relicLosses(change)
+  local out = {}
+  for _, l in ipairs(War.Relic().losses or {}) do
+    if type(l) == "table" and type(l.from) == "number" then out[#out + 1] = { from = l.from, to = l.to } end
+  end
+  local t = ns.Now()
+  if change == "close" or change == "open" then
+    local last = out[#out]
+    if last and not last.to then last.to = t end
+  end
+  if change == "open" then out[#out + 1] = { from = t } end
+  while #out > 12 do table.remove(out, 1) end
+  return out
+end
+War._RelicLosses = relicLosses
+
+function War.RelicLost() return War.Relic().state == "lost" end
+
+-- Was the Relic in Horde hands at this moment?
+function War.RelicLostAt(t)
+  for _, l in ipairs(War.Relic().losses or {}) do
+    if type(l) == "table" and type(l.from) == "number" and t >= l.from and (not l.to or t < l.to) then return true end
+  end
+  return false
+end
+
+-- When the latest loss began (shrines lit before it went dark with it), or nil.
+function War.LastLossStart()
+  local last
+  for _, l in ipairs(War.Relic().losses or {}) do
+    if type(l) == "table" and type(l.from) == "number" and (not last or l.from > last) then last = l.from end
+  end
+  return last
+end
+
+function War.CanBear(name)
+  if ns.Vows.IsPenitent(name) then return false, ns.Name(name) .. " is under penance." end
+  if ns.Grace.Compute(name).total < R.RELIC_GRACE then return false, ns.Name(name) .. " lacks the Grace to carry the Grail." end
+  return true
+end
+
+function War.GiveRelic(name)
+  local me = ns.PlayerName()
+  if not (ns.IsOfficer(me) or ns.Data.HoldsOffice(me, "relickeeper")) then return false, "Only officers and the Grail-Keeper give the Grail." end
+  local ok, why = War.CanBear(name)
+  if not ok then return false, why end
+  ok = ns.Data.Put("relic", "relic", { state = "borne", bearer = ns.Name(name), by = me, at = ns.Now(), losses = relicLosses("close") })
+  if ok then ns.Data.Chronicle("relic", ns.Name(name) .. " took up " .. R.RELIC_NAME .. ".") end
+  return ok
+end
+
+function War.KeepRelic()
+  local me = ns.PlayerName()
+  if not (ns.IsOfficer(me) or ns.Data.HoldsOffice(me, "relickeeper")) then return false, "Only officers and the Grail-Keeper keep the Grail." end
+  local ok = ns.Data.Put("relic", "relic", { state = "kept", by = me, at = ns.Now(), losses = relicLosses("close") })
+  if ok then ns.Data.Chronicle("relic", R.RELIC_NAME .. " was laid up in keeping.") end
+  return ok
+end
+
+----------------------------------------------------------------------
+-- Kills
+----------------------------------------------------------------------
+local recent = {}
+local recentMine, recentCredited = {}, {} -- same kill: was it by my hand, was it credited
+
+-- A player died and the shard credits me: `honorable` from an honorable kill (mine or my group's),
+-- `mine` when the game said I slew them myself ("You have slain X!"). Only my own kill can touch Mercy.
+-- Was I in the fight with this foe? (my target, or targeting me, lately)
+function War.Fought(name)
+  local f = War.foes[name] or War.Foe(name)
+  if not f then return false end
+  local t, w = ns.Now(), R.FOUGHT_SECONDS
+  return (f.struckMe and t - f.struckMe <= w) or (f.targetedAt and t - f.targetedAt <= w) or false
+end
+
+function War.OnKill(name, honorable, mine)
+  name = ns.Name(name)
+  if name == "" or ns.IsGuildmate(name) then return end
+  local foe = War.Foe(name)
+  local full = foe and foe.name or name
+  local k = ns.NameKey(full)
+  local t = ns.Now()
+  if mine and not honorable and foe and foe.hostile and ns.Vows then ns.Vows.OnSlewPlayer(full, foe) end
+  -- the same kill, noticed two ways. My killing blow may come after the honorable kill was seen as
+  -- a shared one: then it upgrades that kill (credit, and "by my hand"), without counting it twice.
+  local upgrade = false
+  if recent[k] and t - recent[k] < 10 then
+    if mine and not (recentMine[k] and t - recentMine[k] < 10) then upgrade = true else return end
+  end
+  recent[k] = t
+  if mine then recentMine[k] = t end
+  if upgrade then
+    for _, lk in ipairs(ns.char.lastKills or {}) do
+      if lk.name == full and t - (lk.at or 0) < 10 then lk.mine = true; break end
+    end
+  else
+    ns.char.lastKills = ns.char.lastKills or {}
+    table.insert(ns.char.lastKills, 1, { name = full, level = foe and foe.level, honorable = honorable, mine = mine, at = t })
+    while #ns.char.lastKills > 10 do table.remove(ns.char.lastKills) end
+  end
+  if foe and foe.hostile == false then return end
+  -- On Forever every player near a kill gets its honorable kill, so an honorable kill alone proves
+  -- nothing. Deeds are credited for my own killing blow, or (R.KILL_CREDIT "fight") for a foe I was
+  -- fighting: my target, or targeting me, within R.FOUGHT_SECONDS. A bystander gets nothing.
+  local credited = mine or (R.KILL_CREDIT ~= "blow" and War.Fought(full))
+  if upgrade then
+    -- already credited the first time: nothing more to earn
+    if recentCredited[k] and t - recentCredited[k] < 10 then return end
+  else
+    if not credited and War.Diag then local d = War.Diag(); d.bystander = (d.bystander or 0) + 1 end
+    if honorable then ns.Fire("HONORABLE_KILL", full) end
+    ns.Fire("KILL", full, honorable, mine, foe)
+    if ns.Witness then
+      if honorable then pcall(ns.Witness.OnHonorableKill, full) end
+      if foe and (honorable or mine) then pcall(ns.Witness.OnSlewHunter, foe) end
+    end
+  end
+  if not credited then return end
+  recentCredited[k] = t
+  -- a Blood Debt on them is settled
+  local dkey, dd = War.DebtFor(full)
+  if dkey and credited then
+    ns.Grace.Earn("debt", dkey, "for " .. ns.Name(dd.victim))
+    ns.Announce("Blood Debt settled: " .. full .. " has paid for " .. ns.Name(dd.victim) .. ".", 0.95, 0.8, 0.4, "bell")
+    ns.Data.Chronicle("debt", ns.PlayerName() .. " settled the Blood Debt of " .. ns.Name(dd.victim) .. " on " .. full .. " in " .. zone() .. ".")
+  end
+  -- a Worthy Foe defeated (an honorable kill, or by my hand)
+  local wkey = credited and War.WorthyFor(full)
+  if wkey then
+    ns.Grace.Earn("worthy", wkey, full)
+    ns.Announce("You have defeated the Worthy Foe " .. full .. ". Salute them.", 0.95, 0.85, 0.5, "chime")
+    ns.Data.Chronicle("worthy", ns.PlayerName() .. " defeated the Worthy Foe " .. full .. " in " .. zone() .. ".")
+  end
+  -- the Relic recovered from its taker
+  local rel = War.Relic()
+  if credited and rel.state == "lost" and rel.takenBy and ns.SameName(rel.takenBy, full) then
+    ns.Data.Put("relic", "relic", { state = "kept", recoveredBy = ns.PlayerName(), takenBy = rel.takenBy, at = ns.Now(),
+      losses = relicLosses("close") })
+    ns.Grace.Earn("relic", "relic", full)
+    ns.Announce("The Grail is recovered! " .. full .. " is slain.", 1, 0.9, 0.55, "holy")
+    ns.Data.Chronicle("relic", ns.PlayerName() .. " slew " .. full .. " and recovered " .. R.RELIC_NAME .. ".")
+  end
+  -- an Anathema is struck down
+  local akey = credited and War.AnathemaFor(full, foe and foe.guild)
+  if akey then
+    ns.Grace.Earn("anathema", akey, full)
+    ns.Announce("The Anathema " .. full .. " is struck down!", 0.95, 0.8, 0.4, "horn")
+    ns.Data.Chronicle("anathema", ns.PlayerName() .. " struck down the Anathema " .. full .. " in " .. zone() .. ".")
+  end
+end
+
+local function toPattern(fmt)
+  local p = fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+  p = p:gsub("%%%%s", "(.+)"):gsub("%%%%d", "%%d+"):gsub("%%%%%.?%d*f", "[%%d%%.]+")
+  return "^" .. p .. "$"
+end
+
+local honorPatterns, slainPatterns
+function War.VictimFromHonor(text)
+  if not honorPatterns then
+    honorPatterns = {}
+    for _, g in ipairs({ "COMBATLOG_HONORGAIN", "COMBATLOG_HONORGAIN_NO_RANK", "COMBATLOG_HONORGAIN_EXHAUSTION1" }) do
+      if type(_G[g]) == "string" then honorPatterns[#honorPatterns + 1] = toPattern(_G[g]) end
+    end
+    honorPatterns[#honorPatterns + 1] = "^(.-) dies, honorable kill"
+  end
+  for _, p in ipairs(honorPatterns) do
+    local v = text:match(p)
+    if v then return v end
+  end
+end
+
+function War.VictimFromSlain(text)
+  if not slainPatterns then
+    slainPatterns = {}
+    if type(SELFKILLOTHER) == "string" then slainPatterns[1] = toPattern(SELFKILLOTHER) end
+    slainPatterns[#slainPatterns + 1] = "^You have slain (.+)!$"
+  end
+  for _, p in ipairs(slainPatterns) do
+    local v = text:match(p)
+    if v then return v end
+  end
+end
+
+-- Kill diagnostics for /shard kills (from Ironforged's /hold kills)
+local function diag()
+  ns.char.killDiag = ns.char.killDiag or { honorMsgs = 0, named = 0, slainMsgs = 0, counts = 0, matched = 0, fromTarget = 0, seenDying = 0 }
+  return ns.char.killDiag
+end
+War.Diag = diag
+
+ns.RegisterEvent("CHAT_MSG_COMBAT_HONOR_GAIN", function(text)
+  local d = diag()
+  d.honorMsgs = d.honorMsgs + 1
+  if type(text) ~= "string" or ns.IsSecret(text) then return end
+  local v = War.VictimFromHonor(text)
+  if v then d.named = d.named + 1; War.OnKill(v, true, false) end
+end)
+
+ns.RegisterEvent("CHAT_MSG_COMBAT_HOSTILE_DEATH", function(text)
+  if type(text) ~= "string" or ns.IsSecret(text) then return end
+  local v = War.VictimFromSlain(text)
+  if v and War.Foe(v) then diag().slainMsgs = diag().slainMsgs + 1; War.OnKill(v, false, true) end
+end)
+
+----------------------------------------------------------------------
+-- Ported from Ironforged (Blood.lua, by Firebird Bronze, with permission): the second and third ways
+-- to notice a kill when the game doesn't name the victim in chat.
+--   * Seeing a Horde player die on my target or a nameplate (dead flag, or an empty health bar when
+--     the game hides "dead").
+--   * The honorable-kill count going up, matched to a player just seen dying, else to the Horde
+--     player I was fighting.
+----------------------------------------------------------------------
+local recentDeaths = {} -- { name, t }
+local lastFoeTarget     -- { name, t }
+
+local function noteTarget()
+  if not UnitExists("target") then return end
+  local okP, isPlayer = pcall(UnitIsPlayer, "target")
+  if not okP or ns.IsSecret(isPlayer) or not isPlayer then return end
+  local f = learn("target")
+  if f and f.hostile then lastFoeTarget = { name = f.name, t = ns.Now() }; f.targetedAt = ns.Now() end
+end
+War.LastFoeTarget = function() return lastFoeTarget end
+
+local function noteDeath(unit)
+  if not unit or not UnitExists(unit) then return end
+  local okP, isPlayer = pcall(UnitIsPlayer, unit)
+  if not okP or ns.IsSecret(isPlayer) or not isPlayer then return end
+  local okD, dead = pcall(UnitIsDeadOrGhost, unit)
+  if not okD or ns.IsSecret(dead) or not dead then
+    local okH, hp = pcall(UnitHealth, unit)
+    if not (okH and type(hp) == "number" and not ns.IsSecret(hp) and hp <= 0) then return end
+  end
+  local f = learn(unit)
+  if not f or not f.hostile then return end
+  local t = ns.Now()
+  for _, r in ipairs(recentDeaths) do if r.name == f.name and t - r.t < 10 then return end end
+  table.insert(recentDeaths, 1, { name = f.name, t = t })
+  while #recentDeaths > 20 do table.remove(recentDeaths) end
+  diag().seenDying = diag().seenDying + 1
+  -- the foe I was fighting fell (a grey one-shot gives no honor): debts and Anathemas still count,
+  -- while I'm in the fight
+  if unit == "target" or War.DebtFor(f.name) or War.AnathemaFor(f.name, f.guild) then
+    local okC, inCombat = pcall(UnitAffectingCombat, "player")
+    if okC and inCombat == true then War.OnKill(f.name, false, false) end
+  end
+end
+War._NoteDeath = noteDeath
+
+local function killCount()
+  if GetPVPSessionStats then
+    local ok, hk = pcall(GetPVPSessionStats)
+    if ok and type(hk) == "number" and not ns.IsSecret(hk) then return hk, "session" end
+  end
+  if GetPVPLifetimeStats then
+    local ok, hk = pcall(GetPVPLifetimeStats)
+    if ok and type(hk) == "number" and not ns.IsSecret(hk) then return hk, "lifetime" end
+  end
+end
+
+----------------------------------------------------------------------
+-- Killing blows. Forever sends PARTY_KILL when anyone in my group (me included) lands a killing
+-- blow, naming the killer and the slain by GUID. My own blow is the one sure proof of "by my hand".
+-- Whether it was honorable is told by the honorable-kill count rising with it: a blow with no
+-- honorable kill beside it (within R.PAIR_SECONDS) was on a grey player, or gave no honor.
+----------------------------------------------------------------------
+local pendingBlow   -- { name, t, honorable }
+local lastHonorAt   -- an honorable kill not yet paired with a blow
+
+local function nameFromGUID(guid)
+  if type(guid) ~= "string" or ns.IsSecret(guid) or not guid:find("^Player%-") then return nil end
+  if not GetPlayerInfoByGUID then return nil end
+  local ok, _, _, _, _, _, name, realm = pcall(GetPlayerInfoByGUID, guid)
+  if not ok or type(name) ~= "string" or ns.IsSecret(name) or name == "" then return nil end
+  if type(realm) == "string" and realm ~= "" and not ns.IsSecret(realm) then name = name .. "-" .. realm end
+  return name
+end
+War._NameFromGUID = nameFromGUID
+
+-- Total killing blows, from the achievement the game keeps (1487, its first criterion).
+local function killingBlows()
+  if not GetAchievementCriteriaInfo then return nil end
+  local ok, _, _, _, q = pcall(GetAchievementCriteriaInfo, 1487, 1)
+  if ok and type(q) == "number" and not ns.IsSecret(q) then return q end
+end
+local lastBlows
+
+local function settleBlow()
+  local b = pendingBlow
+  if not b then return end
+  pendingBlow = nil
+  local d = diag()
+  d.blows = (d.blows or 0) + 1
+  War.OnKill(b.name, b.honorable, true)
+end
+War._SettleBlow = settleBlow
+
+function War.OnBlow(victim)
+  if not victim then return end
+  if pendingBlow then settleBlow() end
+  local t = ns.Now()
+  pendingBlow = { name = victim, t = t, honorable = false }
+  -- the honorable kill sometimes comes a moment before the blow
+  if lastHonorAt and t - lastHonorAt <= 1 then pendingBlow.honorable = true; lastHonorAt = nil end
+  if C_Timer then C_Timer.After(R.PAIR_SECONDS, settleBlow) else settleBlow() end
+end
+
+function War.OnPartyKill(a1, a2)
+  if IsInInstance then
+    local ok, inInst = pcall(IsInInstance)
+    if ok and inInst == true then return end
+  end
+  local me = UnitGUID and UnitGUID("player")
+  local attacker, victim
+  if type(a1) == "string" and not ns.IsSecret(a1) and a1:find("%-") then
+    -- (attackerGUID, targetGUID)
+    attacker, victim = a1, nameFromGUID(a2)
+    if not victim then return end
+    if attacker == me then return War.OnBlow(victim) end
+    return -- a group mate's blow: their own shard credits them
+  end
+  -- an older form, or a hidden killer: my killing-blow count tells whether it was mine
+  local n = killingBlows()
+  if n and lastBlows and n > lastBlows then
+    lastBlows = n
+    victim = nameFromGUID(a2) or (type(a1) == "string" and not ns.IsSecret(a1) and UnitExists(a1) and ns.UnitFullName(a1)) or nil
+    if victim then War.OnBlow(victim) end
+  elseif n then lastBlows = n end
+end
+
+ns.RegisterEvent("PARTY_KILL", function(a1, a2) pcall(War.OnPartyKill, a1, a2) end)
+
+local lastCount, lastKind
+function War.OnKillCountChanged()
+  local n, kind = killCount()
+  if not n then return end
+  if lastCount == nil or kind ~= lastKind or n < lastCount then lastCount, lastKind = n, kind; return end
+  local gained = n - lastCount
+  lastCount = n
+  if gained <= 0 then return end
+  local d = diag()
+  d.counts = d.counts + gained
+  -- my own blow takes the first honorable kill that comes with it
+  if pendingBlow and not pendingBlow.honorable and ns.Now() - pendingBlow.t <= R.PAIR_SECONDS then
+    pendingBlow.honorable = true
+    gained = gained - 1
+    if gained <= 0 then return end
+  elseif not pendingBlow then
+    lastHonorAt = ns.Now()
+  end
+  local t = ns.Now()
+  for i = #recentDeaths, 1, -1 do if t - recentDeaths[i].t > 10 then table.remove(recentDeaths, i) end end
+  local usedTarget = false
+  for _ = 1, gained do
+    local r = table.remove(recentDeaths, 1)
+    if r then
+      d.matched = d.matched + 1
+      War.OnKill(r.name, true, false)
+    elseif not usedTarget and lastFoeTarget and t - lastFoeTarget.t <= 15 then
+      usedTarget = true
+      d.fromTarget = d.fromTarget + 1
+      War.OnKill(lastFoeTarget.name, true, false)
+    end
+  end
+end
+
+ns.RegisterEvent("PLAYER_PVP_KILLS_CHANGED", function() pcall(War.OnKillCountChanged) end)
+ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+  local n, kind = killCount()
+  if n then lastCount, lastKind = n, kind end
+  lastBlows = killingBlows()
+end)
+ns.RegisterEvent("PLAYER_TARGET_CHANGED", function() pcall(noteTarget) end)
+ns.RegisterEvent("UNIT_HEALTH", function(unit)
+  if unit == "target" then pcall(noteTarget) end
+  if unit == "target" or (type(unit) == "string" and unit:find("^nameplate")) then pcall(noteDeath, unit) end
+end)
+ns.RegisterEvent("UNIT_FLAGS", function(unit)
+  if unit == "target" or (type(unit) == "string" and unit:find("^nameplate")) then pcall(noteDeath, unit) end
+end)
+
+ns.RegisterEvent("PLAYER_DEAD", function()
+  if ns.Data.Ready() then pcall(War.OnMyDeath) end
+end)
+
+----------------------------------------------------------------------
+-- Sightings: an Anathema or a foe owing a Blood Debt comes into view
+----------------------------------------------------------------------
+local alerted = {}
+
+local function relicTaker(name)
+  local rel = War.Relic()
+  return rel.state == "lost" and rel.takenBy and ns.SameName(rel.takenBy, name)
+end
+War.IsRelicTaker = relicTaker
+
+local function alert(foe)
+  local akey, ad = War.AnathemaFor(foe.name, foe.guild)
+  local dkey, dd = War.DebtFor(foe.name)
+  local taker = relicTaker(foe.name)
+  if not akey and not dkey and not taker then return end
+  local t = ns.Now()
+  if alerted[foe.name] and t - alerted[foe.name] < 30 * 60 then return end
+  alerted[foe.name] = t
+  if taker then
+    ns.Announce("The GRAIL is near! " .. foe.name .. " carries it.", 1, 0.25, 0.2, "horn")
+  elseif akey and ns.settings.anathemaAlerts then
+    ns.Announce("ANATHEMA: " .. foe.name .. (foe.guild and (" <" .. foe.guild .. ">") or "") .. " is near!", 1, 0.25, 0.2, "horn")
+  elseif dkey and ns.settings.debtAlerts then
+    ns.Announce("Blood Debt: " .. foe.name .. " owes for " .. ns.Name(dd.victim) .. ". They are near.", 1, 0.4, 0.25, "horn")
+  end
+  ns.Comm.Sighting(foe.name, zone())
+end
+
+local function look(unit)
+  local f = learn(unit)
+  if f and f.hostile and not (UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit)) then alert(f) end
+end
+War._Look = look
+
+ns.RegisterEvent("NAME_PLATE_UNIT_ADDED", function(unit) pcall(look, unit) end)
+ns.RegisterEvent("PLAYER_TARGET_CHANGED", function() pcall(look, "target") end)
+ns.RegisterEvent("UPDATE_MOUSEOVER_UNIT", function() pcall(look, "mouseover") end)
+ns.RegisterEvent("UNIT_TARGET", function(unit)
+  if unit and (unit == "target" or unit:find("^nameplate")) then pcall(learn, unit) end
+end)
+
+-- Every second, see whom the foes around me are fighting (it decides Mercy and Blood Debts).
+local function scan()
+  if UnitExists("target") then pcall(learn, "target") end
+  if C_NamePlate and C_NamePlate.GetNamePlates then
+    for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
+      local u = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+      if u then pcall(learn, u) end
+    end
+  end
+end
+War._Scan = scan
+
+ns.RegisterEvent("PLAYER_LOGIN", function()
+  if C_Timer then C_Timer.NewTicker(1, scan) end
+  -- tooltips: a red line on an Anathema or a debtor
+  local function addLines(tt)
+    if not ns.settings.tooltips or not tt.GetUnit then return end
+    local _, unit = tt:GetUnit()
+    if not unit or not UnitIsPlayer(unit) then return end
+    local f = learn(unit)
+    if not f or not f.hostile then return end
+    local akey, ad = War.AnathemaFor(f.name, f.guild)
+    if akey then tt:AddLine("ANATHEMA" .. (ad.reason and ad.reason ~= "" and (": " .. ad.reason) or ""), 1, 0.25, 0.2, true) end
+    if relicTaker(f.name) then tt:AddLine("Carries the Order's Grail", 1, 0.25, 0.2) end
+    if War.WorthyFor(f.name) then tt:AddLine("Worthy Foe", 0.95, 0.85, 0.5) end
+    local dkey, dd = War.DebtFor(f.name)
+    if dkey then tt:AddLine("Blood Debt: slew " .. ns.Name(dd.victim) .. " (" .. ns.Ago(dd.at) .. ")", 1, 0.45, 0.3, true) end
+  end
+  if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tt) pcall(addLines, tt) end)
+  elseif GameTooltip and GameTooltip.HookScript then
+    pcall(GameTooltip.HookScript, GameTooltip, "OnTooltipSetUnit", function(tt) pcall(addLines, tt) end)
+  end
+end)
+
+ns.On("SIGHTING", function(sender, foe, where)
+  local t = ns.Now()
+  if alerted[foe] and t - alerted[foe] < 5 * 60 then return end
+  alerted[foe] = t
+  local akey = War.AnathemaFor(foe, War.foes[foe] and War.foes[foe].guild)
+  if relicTaker(foe) then
+    ns.Announce("The Grail's taker " .. foe .. " sighted by " .. ns.Short(sender) .. " at " .. where .. ".", 1, 0.3, 0.2, "horn")
+  elseif akey and ns.settings.anathemaAlerts then
+    ns.Announce("ANATHEMA " .. foe .. " sighted by " .. ns.Short(sender) .. " at " .. where .. ".", 1, 0.3, 0.2, "horn")
+  elseif War.DebtFor(foe) and ns.settings.debtAlerts then
+    ns.Announce("Debtor " .. foe .. " sighted by " .. ns.Short(sender) .. " at " .. where .. ".", 1, 0.45, 0.25, "bell")
+  end
+end)
+
+-- A brother or sister's new Blood Debt or Anathema reaches me.
+ns.On("ROW_ARRIVED", function(coll, key)
+  if coll == "debts" and ns.settings.debtAlerts then
+    local d = ns.Data.Get("debts", key)
+    if d and ns.Now() - (d.at or 0) < 300 then
+      ns.Announce(ns.Name(d.victim) .. " was slain by " .. ns.Name(d.slayer) .. " in " .. (d.zone or "?") .. ". Blood Debt for a day.", 1, 0.4, 0.25, "bell")
+    end
+  elseif coll == "relic" then
+    local d = ns.Data.Get("relic", key)
+    if d and ns.Now() - (d.at or 0) < 300 then
+      if d.state == "lost" then
+        ns.Announce("The Grail is lost! " .. tostring(d.takenBy) .. " slew " .. ns.Name(d.bearer) .. " and took it.", 1, 0.25, 0.2, "horn")
+      elseif d.state == "kept" and d.recoveredBy then
+        ns.Announce(ns.Name(d.recoveredBy) .. " has recovered the Grail!", 1, 0.9, 0.55, "holy")
+      elseif d.state == "borne" then
+        ns.Print(ns.Name(d.bearer) .. " now carries the Grail.")
+      end
+    end
+  elseif coll == "anathema" then
+    local d = ns.Data.Get("anathema", key)
+    if d and ns.Now() - (d.at or 0) < 300 then
+      ns.Announce("The High Clerist declares " .. (d.name or ("<" .. tostring(d.guild) .. ">")) .. " ANATHEMA.", 1, 0.25, 0.2, "horn")
+    end
+  end
+end)
+
+----------------------------------------------------------------------
+-- Declarations (Gadrick's): sworn at a consecrated shrine, an honorable foe will fall by my hand
+-- within R.DECLARE_MINUTES. Kept: the Book, Grace, and a witnessed kill. Broken: no more today.
+----------------------------------------------------------------------
+local function today(t) return date("%Y-%m-%d", t or ns.Now()) end
+
+-- My latest declaration: key, record
+function War.MyDeclaration()
+  local me, bestK, bestD = ns.PlayerName()
+  for k, d in ns.Data.Each("declarations") do
+    if ns.SameName(d.who, me) and (not bestD or d.at > bestD.at) then bestK, bestD = k, d end
+  end
+  return bestK, bestD
+end
+
+function War.ActiveDeclaration()
+  local k, d = War.MyDeclaration()
+  if d and d.state == "sworn" and ns.Now() <= d.till then return k, d end
+end
+
+-- true, shrine key; or false and why not
+function War.CanDeclare()
+  if War.ActiveDeclaration() then return false, "You have already declared." end
+  if War.RelicLost() then return false, "The Grail is in Horde hands. No declarations until it's home." end
+  local _, d = War.MyDeclaration()
+  if d and d.state == "failed" and d.failedDay == today() then
+    return false, "Your last declaration went unfulfilled. You may declare again tomorrow."
+  end
+  local key = ns.Shrines.Here()
+  if not key then return false, "Declarations are sworn at a wayshrine (stand within " .. R.SHRINE_RADIUS .. " yards)." end
+  local st = ns.Shrines.State(key)
+  if not st.active then return false, st.def.name .. " rests this season." end
+  if st.desecrated then return false, st.def.name .. " is desecrated. It must be reconsecrated first." end
+  return true, key
+end
+
+function War.Declare()
+  local ok, key = War.CanDeclare()
+  if not ok then return false, key end
+  local t = ns.Now()
+  ns.Data.Put("declarations", ns.NewId(), { who = ns.PlayerName(), at = t, till = t + R.DECLARE_MINUTES * 60, shrine = key, state = "sworn" })
+  ns.Announce("You have declared at " .. R.SHRINE[key].name .. ": an honorable foe falls by your hand within " ..
+    R.DECLARE_MINUTES .. " minutes.", 1, 0.85, 0.45, "horn")
+  return true
+end
+
+local function settle(k, d, changes)
+  local c = {}
+  for f, v in pairs(d) do c[f] = v end
+  for f, v in pairs(changes) do c[f] = v end
+  ns.Data.Put("declarations", k, c)
+end
+
+-- A kill of mine: does it keep my declaration?
+function War.OnDeclaredKill(name, honorable, mine)
+  if not honorable then return end
+  local k, d = War.ActiveDeclaration()
+  if not k then return end
+  if not (mine or (R.KILL_CREDIT ~= "blow" and War.Fought(name))) then return end
+  local me = ns.PlayerName()
+  local names = {}
+  if ns.Witness then for _, w in ipairs(ns.Witness.Nearby()) do names[#names + 1] = w.name end end
+  local mins = math.max(1, math.ceil((ns.Now() - d.at) / 60))
+  settle(k, d, { state = "won", foe = name, wonAt = ns.Now(), witnesses = names })
+  ns.Grace.Earn("declared", k, name)
+  ns.Announce("Your declaration is kept: " .. name .. " has fallen.", 1, 0.9, 0.55, "holy")
+  ns.Data.Chronicle("declaration", me .. " declared at " .. R.SHRINE[d.shrine].name .. " and kept their word: " .. name ..
+    " fell by their hand in " .. zone() .. " within " .. mins .. " minutes, witnessed by the Order" ..
+    (#names > 0 and (" and " .. table.concat(names, ", ")) or "") .. ".")
+end
+ns.On("KILL", function(name, honorable, mine) pcall(War.OnDeclaredKill, name, honorable, mine) end)
+
+-- A declaration kept a moment ago, for this foe? (it makes the kill a witnessed one)
+function War.DeclaredWitness(foe)
+  local _, d = War.MyDeclaration()
+  if d and d.state == "won" and d.foe and ns.SameName(d.foe, foe) and ns.Now() - (d.wonAt or 0) < 30 then
+    return "the Order (declared at " .. R.SHRINE[d.shrine].name .. ")"
+  end
+end
+
+function War.CheckDeclaration()
+  local k, d = War.MyDeclaration()
+  if d and d.state == "sworn" and ns.Now() > d.till then
+    settle(k, d, { state = "failed", failedDay = today() })
+    ns.Announce("Your declaration went unfulfilled. You may declare again tomorrow.", 1, 0.6, 0.3, "warn")
+  end
+end
+
+ns.On("DATA_READY", function()
+  pcall(War.CheckDeclaration)
+  if C_Timer then C_Timer.NewTicker(15, function() pcall(War.CheckDeclaration) end) end
+end)
+
+-- a brother or sister declares: everyone hears it
+ns.On("ROW_ARRIVED", function(coll, key)
+  if coll ~= "declarations" then return end
+  local d = ns.Data.Get("declarations", key)
+  if not d or ns.SameName(d.who, ns.PlayerName()) or not R.SHRINE[d.shrine or ""] then return end
+  local t = ns.Now()
+  if d.state == "sworn" and t - (d.at or 0) < 120 then
+    ns.Announce(ns.Name(d.who) .. " has declared at " .. R.SHRINE[d.shrine].name .. ": an honorable foe falls by their hand within " ..
+      R.DECLARE_MINUTES .. " minutes.", 0.95, 0.8, 0.45, "horn")
+  elseif d.state == "won" and t - (d.wonAt or 0) < 120 then
+    ns.Announce(ns.Name(d.who) .. " has kept their declaration: " .. tostring(d.foe) .. " has fallen.", 1, 0.9, 0.55, "chime")
+  end
+end)
+
+----------------------------------------------------------------------
+-- Bearing the Relic pays a little: each R.RELIC_BEAR_MINUTES carried in the open world earns Grace
+-- (not in an instance, a city or an inn, and not dead).
+----------------------------------------------------------------------
+function War.BearTick()
+  local rel = War.Relic()
+  if rel.state ~= "borne" or not ns.SameName(rel.bearer or "", ns.PlayerName()) then return end
+  if IsInInstance then local ok, inst = pcall(IsInInstance); if ok and inst == true then return end end
+  if IsResting then local ok, rest = pcall(IsResting); if ok and rest == true then return end end
+  if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return end
+  ns.char.relicMinutes = (ns.char.relicMinutes or 0) + 1
+  if ns.char.relicMinutes >= R.RELIC_BEAR_MINUTES then
+    ns.char.relicMinutes = 0
+    if ns.Grace.Earn("relicborne", "relic", R.RELIC_NAME) then
+      ns.Print("An hour bearing " .. R.RELIC_NAME .. " in the field: Grace earned.")
+    end
+  end
+end
+
+ns.On("DATA_READY", function()
+  if C_Timer then C_Timer.NewTicker(60, function() pcall(War.BearTick) end) end
+  -- while it's lost, say so at every login
+  local rel = War.Relic()
+  if rel.state == "lost" and C_Timer then
+    C_Timer.After(8, function()
+      ns.Announce(R.RELIC_NAME .. " is in Horde hands" .. (rel.takenBy and (", carried by " .. rel.takenBy) or "") ..
+        ". Every shrine is dark and the Order's Grace counts half until it's home.", 1, 0.3, 0.25, "horn")
+    end)
+  end
+end)
+
+----------------------------------------------------------------------
+-- Seeking the Grail where it fell: an honorable kill in that zone and a run of its nearest dungeon,
+-- by any members. Whoever completes the second part brings it home.
+----------------------------------------------------------------------
+-- { zone, dungeons, kill = row, dungeon = row } while the Grail is lost, else nil
+function War.GrailQuest()
+  local rel = War.Relic()
+  if rel.state ~= "lost" then return nil end
+  local since = War.LastLossStart() or rel.at or 0
+  local z = rel.fellZone or rel.zone
+  -- an older row may hold "Sub-zone, Zone": the zone is the last part
+  if z and not rel.fellZone then z = z:match(",%s*([^,]+)$") or z end
+  local q = { zone = z, dungeons = z and R.GRAIL_DUNGEON[z] or nil }
+  for _, d in ns.Data.Each("grailquest") do
+    if (d.at or 0) >= since and (not q[d.part] or d.at < q[d.part].at) then q[d.part] = d end
+  end
+  return q
+end
+
+local function bringHome(how)
+  local rel = War.Relic()
+  if rel.state ~= "lost" then return end
+  local me = ns.PlayerName()
+  ns.Data.Put("relic", "relic", { state = "kept", recoveredBy = me, takenBy = rel.takenBy or "the Horde", how = how, at = ns.Now(),
+    losses = relicLosses("close") })
+  ns.Grace.Earn("relic", "relic", how)
+  ns.Announce("The Grail is found where it fell, and brought home!", 1, 0.9, 0.55, "holy")
+  ns.Data.Chronicle("relic", "The Order sought " .. R.RELIC_NAME .. " in " .. tostring(rel.zone) .. ", and " .. me .. " brought it home.")
+end
+
+-- If both parts are done and I did one of them, I bring it home (the other may have reached me late).
+function War.CheckGrailQuest()
+  local q = War.GrailQuest()
+  if not q or not q.kill or not q.dungeon then return end
+  local me = ns.PlayerName()
+  if ns.SameName(q.kill.who, me) or ns.SameName(q.dungeon.who, me) then bringHome("sought") end
+end
+
+local function seek(part, note)
+  local q = War.GrailQuest()
+  if not q or q[part] then return end
+  local me = ns.PlayerName()
+  ns.Data.Put("grailquest", ns.NewId(), { who = me, part = part, zone = q.zone, note = note, at = ns.Now() })
+  ns.Grace.Earn("grailsought", part, note)
+  local other = part == "kill" and "dungeon" or "kill"
+  if q[other] then
+    War.CheckGrailQuest()
+  else
+    ns.Announce("You seek the Grail: " .. (part == "kill" and ("an honorable kill in " .. q.zone) or ("a run of " .. note)) ..
+      ". Still needed: " .. (other == "kill" and ("an honorable kill in " .. q.zone) or
+      ("a run of " .. table.concat(q.dungeons or { "the nearest dungeon" }, " or "))) .. ".", 1, 0.85, 0.45, "chime")
+  end
+end
+War._Seek = seek
+
+-- an honorable kill, credited to me, in the zone where it fell
+ns.On("KILL", function(name, honorable, mine)
+  if not honorable then return end
+  local q = War.GrailQuest()
+  if not q or not q.zone or q.kill or mainZone() ~= q.zone then return end
+  if not (mine or (R.KILL_CREDIT ~= "blow" and War.Fought(name))) then return end
+  pcall(seek, "kill", name)
+end)
+
+-- a run of the nearest dungeon: inside it for R.GRAIL_DUNGEON_MINUTES
+local inside -- { name, since }
+function War.DungeonTick()
+  local q = War.GrailQuest()
+  if not q or q.dungeon or not q.dungeons then inside = nil; return end
+  if not GetInstanceInfo then return end
+  local ok, name, itype = pcall(GetInstanceInfo)
+  if not ok or itype ~= "party" or type(name) ~= "string" or ns.IsSecret(name) then inside = nil; return end
+  local match
+  for _, dn in ipairs(q.dungeons) do if dn:lower() == name:lower() then match = dn end end
+  if not match then inside = nil; return end
+  if not inside or inside.name ~= match then
+    inside = { name = match, since = ns.Now() }
+    ns.Print("You seek the Grail in " .. match .. ". Stay " .. R.GRAIL_DUNGEON_MINUTES .. " minutes.")
+    return
+  end
+  if ns.Now() - inside.since >= R.GRAIL_DUNGEON_MINUTES * 60 then
+    inside = nil
+    pcall(seek, "dungeon", match)
+  end
+end
+
+ns.On("DATA_READY", function()
+  if C_Timer then C_Timer.NewTicker(30, function() pcall(War.DungeonTick) end) end
+  pcall(War.CheckGrailQuest)
+end)
+
+ns.On("ROW_ARRIVED", function(coll, key)
+  if coll ~= "grailquest" then return end
+  local d = ns.Data.Get("grailquest", key)
+  if not d or ns.SameName(d.who, ns.PlayerName()) then return end
+  if ns.Now() - (d.at or 0) < 300 then
+    ns.Announce(ns.Name(d.who) .. " seeks the Grail: " .. (d.part == "kill" and ("an honorable kill in " .. tostring(d.zone))
+      or ("a run of " .. tostring(d.note))) .. ".", 0.95, 0.85, 0.5, "chime")
+  end
+  pcall(War.CheckGrailQuest)
+end)
