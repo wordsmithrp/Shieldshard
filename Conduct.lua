@@ -114,7 +114,7 @@ function Conduct.OnKill(name, honorable, mine, foe)
       (struckFirst and ". They had come at the Order again before this last kill." or "."))
   end
 end
-ns.On("KILL", function(...) pcall(Conduct.OnKill, ...) end)
+ns.On("KILL", function(...) ns.Try("Conduct.OnKill", Conduct.OnKill, ...) end)
 
 ----------------------------------------------------------------------
 -- Deaths near me: a brother left to fall, a traveller left to fall
@@ -130,7 +130,7 @@ function Conduct.OnFriendlyDeath(who)
     local unit = unitFor(name)
     if not unit then return end -- only a brother or sister grouped with me
     if not C_Timer then return end
-    C_Timer.After(R.ABANDON_MINUTES * 60, function() pcall(Conduct.CheckAbandoned, name, t) end)
+    C_Timer.After(R.ABANDON_MINUTES * 60, function() ns.Try("Conduct.CheckAbandoned", Conduct.CheckAbandoned, name, t) end)
   else
     -- a traveller: was the Horde hunting them?
     for _, f in pairs(ns.War.foes) do
@@ -154,7 +154,7 @@ end
 ns.RegisterEvent("CHAT_MSG_COMBAT_FRIENDLY_DEATH", function(text)
   if type(text) ~= "string" or ns.IsSecret(text) then return end
   local who = text:match("^(.-) dies%.$")
-  if who then pcall(Conduct.OnFriendlyDeath, who) end
+  if who then ns.Try("Conduct.OnFriendlyDeath", Conduct.OnFriendlyDeath, who) end
 end)
 
 ----------------------------------------------------------------------
@@ -195,9 +195,9 @@ function Conduct.OnSpiritHealer()
   end
 end
 
-ns.RegisterEvent("PLAYER_DEAD", function() pcall(Conduct.OnMyDeath) end)
+ns.RegisterEvent("PLAYER_DEAD", function() ns.Try("Conduct.OnMyDeath", Conduct.OnMyDeath) end)
 ns.RegisterEvent("PLAYER_LOGIN", function()
-  if hooksecurefunc and AcceptXPLoss then hooksecurefunc("AcceptXPLoss", function() pcall(Conduct.OnSpiritHealer) end) end
+  if hooksecurefunc and AcceptXPLoss then hooksecurefunc("AcceptXPLoss", function() ns.Try("Conduct.OnSpiritHealer", Conduct.OnSpiritHealer) end) end
 end)
 
 ----------------------------------------------------------------------
@@ -227,10 +227,10 @@ local wordPending = false
 ns.On("DATA_CHANGED", function(coll)
   if coll ~= "calls" or wordPending or not C_Timer then return end
   wordPending = true
-  C_Timer.After(5, function() wordPending = false; pcall(Conduct.CheckWord) end)
+  C_Timer.After(5, function() wordPending = false; ns.Try("Conduct.CheckWord", Conduct.CheckWord) end)
 end)
 ns.On("DATA_READY", function()
-  if C_Timer then C_Timer.After(120, function() pcall(Conduct.CheckWord) end) end
+  if C_Timer then C_Timer.After(120, function() ns.Try("Conduct.CheckWord", Conduct.CheckWord) end) end
 end)
 
 ----------------------------------------------------------------------
@@ -259,8 +259,8 @@ function Conduct.OnGroupChanged()
   group.inGroup = now
   group.guildmates = now and countGuildmates() or 0
 end
-ns.RegisterEvent("GROUP_ROSTER_UPDATE", function() pcall(Conduct.OnGroupChanged) end)
-ns.RegisterEvent("GROUP_LEFT", function() pcall(Conduct.OnGroupChanged) end)
+ns.RegisterEvent("GROUP_ROSTER_UPDATE", function() ns.Try("Conduct.OnGroupChanged", Conduct.OnGroupChanged) end)
+ns.RegisterEvent("GROUP_LEFT", function() ns.Try("Conduct.OnGroupChanged", Conduct.OnGroupChanged) end)
 
 local DESERTER = 26013
 local function hasDeserter()
@@ -293,9 +293,9 @@ function Conduct.CheckDeserter(quiet)
     ns.char.deserter = nil
   end
 end
-ns.RegisterEvent("UNIT_AURA", function(unit) if unit == "player" then pcall(Conduct.CheckDeserter) end end)
+ns.RegisterEvent("UNIT_AURA", function(unit) if unit == "player" then ns.Try("Conduct.CheckDeserter", Conduct.CheckDeserter) end end)
 ns.On("DATA_READY", function()
   -- a mark already on me at login began before the shard could see it: note it, bring no case
-  pcall(Conduct.CheckDeserter, true)
-  pcall(Conduct.OnGroupChanged)
+  ns.Try("Conduct.CheckDeserter", Conduct.CheckDeserter, true)
+  ns.Try("Conduct.OnGroupChanged", Conduct.OnGroupChanged)
 end)

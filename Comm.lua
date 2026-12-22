@@ -205,6 +205,36 @@ end
 ----------------------------------------------------------------------
 -- Incoming
 ----------------------------------------------------------------------
+-- The game vouches for who sent a message, not for the author written in a row. So:
+--   * a row fresh from its writer (P) must come from the author it names;
+--   * a row passed on by another (B) that carries an officer's authority is taken only from its author
+--     or an officer. If a member offers one, the shard asks an officer for it instead.
+-- A member's own rows (vows, deeds, debts) passed on by another can't be checked, only the rank.
+local AUTHORITY = { offices = true, rites = true, rulings = true, anathema = true, floors = true, relic = true,
+  chapters = true, epithets = true, penitents = true, worthy = true, shrines = true, sessions = true, calls = true }
+
+local function needsOfficer(coll, rec)
+  if AUTHORITY[coll] then return true end
+  if type(rec) ~= "table" or type(rec.d) ~= "table" then return false end
+  if coll == "grace" then
+    if rec.d.src == "ledger" then return true end
+    local src = ns.Rules.SOURCES[rec.d.src or ""]
+    return src ~= nil and (src.by == "officer" or src.by == "high")
+  end
+  -- someone else's row, written or rewritten by an officer
+  local own = rec.d.who or rec.d.owner or rec.d.victim
+  if coll == "bonds" and rec.d.kind == "sponsor" then own = rec.d.by end
+  return own ~= nil and not ns.SameName(own, rec.b)
+end
+
+-- true when this sender may bring this row
+function Comm.Vouched(sender, coll, rec, passedOn)
+  if type(rec) ~= "table" or type(rec.b) ~= "string" then return false end
+  if ns.NameKey(rec.b) == ns.NameKey(sender) then return true end
+  if not passedOn then return false end
+  return ns.IsOfficer(sender) or not needsOfficer(coll, rec)
+end
+
 local function onHello(sender, msg)
   if type(msg.dg) ~= "table" then return end
   if not elected(sender, 2, msg.n) then return end
@@ -346,13 +376,44 @@ local function onTokens(sender, msg)
   end
 end
 
+-- Ask an officer who is online with the shard for these weeks of a collection, a week once a session.
+function Comm.AskOfficer(coll, weeks)
+  if not session then return false end
+  session.officer = session.officer or {}
+  local want
+  for b in pairs(weeks) do
+    if not session.officer[coll .. b] then want = want or {}; want[b] = true end
+  end
+  if not want then return false end
+  local t, names = now(), {}
+  for name, p in pairs(Comm.peers) do
+    if t - p.seen < PEER_TTL and ns.Online(name) and ns.IsOfficer(name) then names[#names + 1] = name end
+  end
+  if #names == 0 then return false end -- none online: asked again at the next catch-up
+  table.sort(names)
+  for b in pairs(want) do session.officer[coll .. b] = true end
+  sendTokens(names[1], { coll }, { [coll] = want })
+  return true
+end
+
 local function onBatch(sender, msg)
   if not ns.Data.VALID[msg.c] or type(msg.recs) ~= "table" then return end
   if session then session.gotRows = true end
-  local changed = false
+  local changed, refused = false, nil
   for key, rec in pairs(msg.recs) do
-    if type(key) == "string" and ns.Data.Merge(msg.c, key, rec) then changed = true end
+    if type(key) == "string" and type(rec) == "table" then
+      if Comm.Vouched(sender, msg.c, rec, true) then
+        if ns.Data.Merge(msg.c, key, rec) then changed = true end
+      else
+        local have = (ns.Data.Raw(msg.c) or {})[key]
+        if type(rec.t) == "number" and (not have or (have.t or 0) < rec.t) then
+          refused = refused or {}
+          refused[ns.Data.BucketOf(rec)] = true
+        end
+      end
+    end
   end
+  if refused then Comm.AskOfficer(msg.c, refused) end
   if changed then ns.Fire("DATA_CHANGED", msg.c) end
 end
 
@@ -388,7 +449,7 @@ local function dispatch(sender, msg, channel)
   Comm.stats.received = Comm.stats.received + 1
   local op = msg.op
   if op == "P" then
-    if ns.Data.VALID[msg.c] and type(msg.k) == "string" and ns.Data.Merge(msg.c, msg.k, msg.r) then
+    if ns.Data.VALID[msg.c] and type(msg.k) == "string" and Comm.Vouched(sender, msg.c, msg.r) and ns.Data.Merge(msg.c, msg.k, msg.r) then
       ns.Fire("DATA_CHANGED", msg.c, msg.k)
       ns.Fire("ROW_ARRIVED", msg.c, msg.k, sender)
     end

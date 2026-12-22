@@ -224,6 +224,9 @@ function Shrines.CanConsecrate()
   if g.total < R.CONSECRATE_GRACE then
     return false, "Reconsecrating is an offering of " .. R.CONSECRATE_GRACE .. " Grace; you have " .. g.total .. "."
   end
+  if g.floor and g.total - R.CONSECRATE_GRACE < g.floor then
+    return false, "The offering is " .. R.CONSECRATE_GRACE .. " Grace, and would take you below your floor of " .. g.floor .. "."
+  end
   return true
 end
 
@@ -607,7 +610,7 @@ driver:SetScript("OnUpdate", function(_, elapsed)
   local key = tostring(okM and id) .. ":" .. math.floor(canvas:GetWidth() or 0) .. ":" .. string.format("%.3f", canvas:GetScale() or 1)
   if key ~= lastKey then
     lastKey = key
-    pcall(Shrines.RefreshMap)
+    ns.Try("Shrines.RefreshMap", Shrines.RefreshMap)
   end
 end)
 
@@ -621,10 +624,10 @@ function Shrines.HookMap()
 end
 
 ns.On("DATA_READY", function()
-  if not pcall(Shrines.HookMap) or not Shrines.mapHooked then
+  if not ns.Try("Shrines.HookMap", Shrines.HookMap) or not Shrines.mapHooked then
     -- the map may load later: try again when it does
     ns.RegisterEvent("ADDON_LOADED", function(name)
-      if name == "Blizzard_WorldMap" then pcall(Shrines.HookMap) end
+      if name == "Blizzard_WorldMap" then ns.Try("Shrines.HookMap", Shrines.HookMap) end
     end)
   end
 end)

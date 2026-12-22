@@ -114,18 +114,30 @@ local function compute(name, favor)
   -- Grace (pos) and sins (neg) are kept apart, so the High Clerist's floor holds up faded Grace
   -- without hiding a fresh sin
   local pos, neg, earnedPos = 0, 0, 0
+  -- Grace given in offerings: taken off before the floor (a sin counts after it)
+  local given, givenFull = 0, 0
   local lastBreak
-  local function add(pts, faded)
+  local function add(pts, faded, offering)
     earned = earned + pts
-    if pts >= 0 then pos = pos + faded; earnedPos = earnedPos + pts else neg = neg + faded end
+    if pts >= 0 then pos = pos + faded; earnedPos = earnedPos + pts
+    elseif offering then given = given + faded; givenFull = givenFull + pts
+    else neg = neg + faded end
   end
   for _, e in ipairs(list) do
     if e.ledger then
       -- already counted, capped and given its breadth when it was rolled up
       local inWeeks = 0
+      local offered = math.min(0, e.ledger.kinds and e.ledger.kinds.offering or 0)
       for wk, pts in pairs(e.ledger.weeks or {}) do
         local w = tonumber(wk)
-        if w then inWeeks = inWeeks + pts; add(pts, pts * Grace.Fade(Grace.WeekStart(w), now)) end
+        if w then
+          inWeeks = inWeeks + pts
+          local fade = Grace.Fade(Grace.WeekStart(w), now)
+          -- a week below nothing: what the month gave in offerings explains it first, then sins
+          local off = pts < 0 and math.max(pts, offered) or 0
+          if off < 0 then offered = offered - off; add(off, off * fade, true) end
+          if pts - off ~= 0 then add(pts - off, (pts - off) * fade) end
+        end
       end
       local rest = e.counted - inWeeks
       if rest ~= 0 then add(rest, rest * Grace.Fade(e.at, now)) end
@@ -158,7 +170,7 @@ local function compute(name, favor)
         kindsInWeek[wk] = kindsInWeek[wk] or {}
         kindsInWeek[wk][e.kind] = true
       end
-      add(counted, NO_FADE[e.src] and counted or counted * Grace.Fade(e.at, now))
+      add(counted, NO_FADE[e.src] and counted or counted * Grace.Fade(e.at, now), e.kind == "offering")
       byKind[e.kind] = (byKind[e.kind] or 0) + counted
       -- an offering is Grace given up, not a sin: it lowers Grace but never spoils a good week
       if e.kind ~= "offering" then weekPts[wk] = (weekPts[wk] or 0) + counted end
@@ -184,8 +196,9 @@ local function compute(name, favor)
   -- and sins still count below it
   local fl = ns.Data.Get("floors", ns.NameKey(name))
   local floor, floored = fl and fl.floor, false
+  pos = pos + given
   if floor then
-    local keep = math.min(floor, earnedPos)
+    local keep = math.min(floor, math.max(0, earnedPos + givenFull))
     if pos < keep then pos = keep; floored = true end
   end
   total = pos + neg
@@ -522,6 +535,6 @@ end
 -- Wait until the shard has caught up with the Order before rolling up, then check every few hours.
 ns.On("DATA_READY", function()
   if not C_Timer then return end
-  C_Timer.After(15 * 60, function() pcall(Grace.RollUp) end)
-  C_Timer.NewTicker(4 * 3600, function() pcall(Grace.RollUp) end)
+  C_Timer.After(15 * 60, function() ns.Try("Grace.RollUp", Grace.RollUp) end)
+  C_Timer.NewTicker(4 * 3600, function() ns.Try("Grace.RollUp", Grace.RollUp) end)
 end)

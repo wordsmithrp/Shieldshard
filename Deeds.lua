@@ -238,27 +238,27 @@ end
 ----------------------------------------------------------------------
 -- Events
 ----------------------------------------------------------------------
-ns.RegisterEvent("CHAT_MSG_TEXT_EMOTE", function(text, sender) pcall(Deeds.OnEmote, text, sender) end)
-ns.On("KILL", function(...) pcall(Deeds.OnKill, ...) end)
-ns.RegisterEvent("UNIT_SPELLCAST_SENT", function(...) pcall(Deeds.OnSpellSent, ...) end)
-ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(...) pcall(Deeds.OnSpellDone, ...) end)
-ns.RegisterEvent("TRADE_SHOW", function() pcall(Deeds.OnTradeShow) end)
+ns.RegisterEvent("CHAT_MSG_TEXT_EMOTE", function(text, sender) ns.Try("Deeds.OnEmote", Deeds.OnEmote, text, sender) end)
+ns.On("KILL", function(...) ns.Try("Deeds.OnKill", Deeds.OnKill, ...) end)
+ns.RegisterEvent("UNIT_SPELLCAST_SENT", function(...) ns.Try("Deeds.OnSpellSent", Deeds.OnSpellSent, ...) end)
+ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(...) ns.Try("Deeds.OnSpellDone", Deeds.OnSpellDone, ...) end)
+ns.RegisterEvent("TRADE_SHOW", function() ns.Try("Deeds.OnTradeShow", Deeds.OnTradeShow) end)
 for _, e in ipairs({ "TRADE_PLAYER_ITEM_CHANGED", "TRADE_TARGET_ITEM_CHANGED", "TRADE_MONEY_CHANGED", "TRADE_ACCEPT_UPDATE" }) do
-  ns.RegisterEvent(e, function() pcall(tradeState) end)
+  ns.RegisterEvent(e, function() ns.Try("Deeds.tradeState", tradeState) end)
 end
 ns.RegisterEvent("UI_INFO_MESSAGE", function(_, msg)
-  if type(msg) == "string" and not ns.IsSecret(msg) and msg == (ERR_TRADE_COMPLETE or "Trade complete.") then pcall(Deeds.OnTradeComplete) end
+  if type(msg) == "string" and not ns.IsSecret(msg) and msg == (ERR_TRADE_COMPLETE or "Trade complete.") then ns.Try("Deeds.OnTradeComplete", Deeds.OnTradeComplete) end
 end)
 ns.RegisterEvent("TRADE_CLOSED", function()
   -- the "Trade complete." message comes before TRADE_CLOSED; a trade closed without it was cancelled
   if C_Timer then C_Timer.After(1, function() trade = nil end) end
 end)
-ns.RegisterEvent("MAIL_SEND_SUCCESS", function() pcall(Deeds.OnMailSent) end)
+ns.RegisterEvent("MAIL_SEND_SUCCESS", function() ns.Try("Deeds.OnMailSent", Deeds.OnMailSent) end)
 ns.RegisterEvent("PLAYER_LOGIN", function()
-  if hooksecurefunc and SendMail then hooksecurefunc("SendMail", function(to) pcall(Deeds.OnSendMail, to) end) end
+  if hooksecurefunc and SendMail then hooksecurefunc("SendMail", function(to) ns.Try("Deeds.OnSendMail", Deeds.OnSendMail, to) end) end
 end)
 ns.On("DATA_READY", function()
-  if C_Timer then C_Timer.NewTicker(10, function() pcall(Deeds.TickYield) end) end
+  if C_Timer then C_Timer.NewTicker(10, function() ns.Try("Deeds.TickYield", Deeds.TickYield) end) end
 end)
 
 ----------------------------------------------------------------------
@@ -291,5 +291,5 @@ function Deeds.AutoCredit()
 end
 
 ns.On("DATA_READY", function()
-  if C_Timer then C_Timer.NewTicker(60, function() pcall(Deeds.AutoCredit) end) end
+  if C_Timer then C_Timer.NewTicker(60, function() ns.Try("Deeds.AutoCredit", Deeds.AutoCredit) end) end
 end)

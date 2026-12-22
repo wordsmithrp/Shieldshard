@@ -202,6 +202,41 @@ function ns.Short(name) return (tostring(name or ""):match("^(%S+)")) or "" end
 ----------------------------------------------------------------------
 -- Pub/sub so the window can refresh
 ----------------------------------------------------------------------
+-- Something in the shard failed. Every guarded call reports here, so nothing breaks in silence: each
+-- fault is kept for /shard errors, and chat says so once a session.
+local told = false
+ns.errors = {}
+function ns.Report(where, err)
+  err = ns.IsSecret(err) and "(hidden by the game)" or tostring(err)
+  local line = tostring(where) .. ": " .. err
+  local list = ns.char and ns.char.errors or ns.errors
+  for i, e in ipairs(list) do
+    if e.text == line and e.version == ns.VERSION then
+      e.n, e.at = (e.n or 1) + 1, ns.Now()
+      table.insert(list, 1, table.remove(list, i))
+      line = nil
+      break
+    end
+  end
+  if line then table.insert(list, 1, { text = line, at = ns.Now(), n = 1, version = ns.VERSION }) end
+  while #list > 20 do table.remove(list) end
+  local text = list[1].text
+  if ns.debug or not told then
+    -- what the game hides from addons is its own business: kept in the list, not told
+    if ns.debug or not text:lower():find("secret", 1, true) then
+      told = true
+      ns.Print("|cffff6050Something in the shard failed.|r Type /shard errors and send what it shows to the High Clerist.")
+    end
+  end
+end
+
+-- pcall that reports a failure instead of hiding it.
+function ns.Try(where, fn, ...)
+  local ok, err = pcall(fn, ...)
+  if not ok then ns.Report(where, err) end
+  return ok, err
+end
+
 local listeners = {}
 function ns.On(event, fn)
   listeners[event] = listeners[event] or {}
@@ -210,7 +245,7 @@ end
 function ns.Fire(event, ...)
   for _, fn in ipairs(listeners[event] or {}) do
     local ok, err = pcall(fn, ...)
-    if not ok and ns.debug then ns.Print("|cffff4444error:|r " .. tostring(err)) end
+    if not ok then ns.Report(event, err) end
   end
 end
 
@@ -236,6 +271,9 @@ function ns.InitDB()
   end
   ShieldshardCharDB = ShieldshardCharDB or {}
   ns.db, ns.settings, ns.char = ShieldshardDB, ShieldshardDB.settings, ShieldshardCharDB
+  ns.char.errors = ns.char.errors or {}
+  for _, e in ipairs(ns.errors) do table.insert(ns.char.errors, 1, e) end -- faults from before the saved data loaded
+  ns.errors = {}
 end
 
 ----------------------------------------------------------------------
@@ -363,7 +401,7 @@ end
 frame:SetScript("OnEvent", function(_, event, ...)
   for _, fn in ipairs(handlers[event] or {}) do
     local ok, err = pcall(fn, ...)
-    if not ok and ns.debug then ns.Print("|cffff4444" .. event .. ":|r " .. tostring(err)) end
+    if not ok then ns.Report(event, err) end
   end
 end)
 
@@ -514,6 +552,18 @@ SlashCmdList.SHIELDSHARD = function(msg)
       ns.Print(k.name .. (k.level and (" (level " .. k.level .. ")") or "") .. (k.honorable and ", honorable" or "") ..
         (k.mine and ", by your hand" or "") .. ", " .. ns.Ago(k.at))
     end
+  elseif cmd == "errors" then
+    local list = ns.char and ns.char.errors or ns.errors
+    if rest:lower() == "clear" then
+      if ns.char then ns.char.errors = {} end
+      ns.Print("The list of faults is cleared.")
+    elseif #list == 0 then ns.Print("No faults recorded.")
+    else
+      for _, e in ipairs(list) do
+        ns.Print(e.text .. "  (" .. tostring(e.version) .. ", " .. (e.n or 1) .. "x, " .. ns.Ago(e.at) .. ")")
+      end
+      ns.Print("/shard errors clear empties the list.")
+    end
   elseif cmd == "debug" then
     ns.debug = not ns.debug
     ns.Print("debug " .. (ns.debug and "on" or "off"))
@@ -526,6 +576,7 @@ SlashCmdList.SHIELDSHARD = function(msg)
     ns.Print("/shard status  - who the shard thinks you are")
     ns.Print("/shard kills  - your last kills and how the shard noticed them")
     ns.Print("/shard sync  - whether your shard's messages are getting through")
+    ns.Print("/shard errors  - anything in the shard that failed")
     ns.Print("/shard pins  - with the world map open: what the shrine pins see")
     ns.Print("/shard declare  - at a consecrated shrine, swear an honorable foe falls by your hand within " .. ns.Rules.DECLARE_MINUTES .. " minutes")
     ns.Print("/shard sounds  - hear each of the Order's sounds")

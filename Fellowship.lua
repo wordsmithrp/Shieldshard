@@ -138,6 +138,15 @@ function Fellow.Sponsored(name)
   return out
 end
 
+-- May an officer choose this member as a sponsor? true, or false and what they lack.
+function Fellow.CanSponsor(name)
+  if ns.RankStep(name) < R.RANK_STEP.sworn then return false, "not yet Sworn" end
+  if ns.Vows.IsPenitent(name) then return false, "under penance" end
+  local have = ns.Grace.Compute(name).total
+  if have < R.SPONSOR_GRACE then return false, have .. " of " .. R.SPONSOR_GRACE .. " Grace" end
+  return true
+end
+
 -- I sponsor a Pilgrim (Grace gated), or an officer assigns a sponsor.
 function Fellow.Sponsor(pilgrim, sponsor)
   local me = ns.PlayerName()
@@ -335,15 +344,15 @@ function Fellow.CheckSponsees()
   end
 end
 
-ns.On("ROSTER", function() pcall(Fellow.CheckSponsees) end)
+ns.On("ROSTER", function() ns.Try("Fellow.CheckSponsees", Fellow.CheckSponsees) end)
 ns.On("DATA_READY", function()
-  pcall(Fellow.UpdateProfile)
+  ns.Try("Fellow.UpdateProfile", Fellow.UpdateProfile)
   if C_Timer then
-    C_Timer.NewTicker(10, function() pcall(Fellow.CheckMark) end)
-    C_Timer.NewTicker(300, function() pcall(Fellow.UpdateProfile) end)
+    C_Timer.NewTicker(10, function() ns.Try("Fellow.CheckMark", Fellow.CheckMark) end)
+    C_Timer.NewTicker(300, function() ns.Try("Fellow.UpdateProfile", Fellow.UpdateProfile) end)
   end
 end)
 ns.On("DATA_CHANGED", function(what)
-  if what == "chapters" and C_Timer then C_Timer.After(1, function() pcall(Fellow.UpdateProfile) end) end
+  if what == "chapters" and C_Timer then C_Timer.After(1, function() ns.Try("Fellow.UpdateProfile", Fellow.UpdateProfile) end) end
 end)
 ns.RegisterEvent("HEARTHSTONE_BOUND", function() if C_Timer then C_Timer.After(1, Fellow.UpdateProfile) end end)

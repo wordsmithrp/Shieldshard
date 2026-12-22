@@ -190,7 +190,7 @@ local function onTarget()
   end
 end
 Preside._OnTarget = onTarget
-ns.RegisterEvent("PLAYER_TARGET_CHANGED", function() pcall(onTarget) end)
+ns.RegisterEvent("PLAYER_TARGET_CHANGED", function() ns.Try("Presiding.onTarget", onTarget) end)
 
 -- The presider sees answers arrive.
 ns.On("ROW_ARRIVED", function(coll, key)
@@ -211,7 +211,7 @@ ns.On("DATA_READY", function()
   C_Timer.NewTicker(60, function()
     local me, t = ns.PlayerName(), ns.Now()
     for key, d in ns.Data.Each("sessions") do
-      if d.open and ns.SameName(d.by, me) and t - (d.at or 0) >= R.SESSION_HOURS * 3600 then pcall(Preside.Close, key) end
+      if d.open and ns.SameName(d.by, me) and t - (d.at or 0) >= R.SESSION_HOURS * 3600 then ns.Try("Preside.Close", Preside.Close, key) end
     end
   end)
 end)

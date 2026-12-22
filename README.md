@@ -100,7 +100,7 @@ Officers manage both through **Officer actions** in the Book of the Road.
 - **Worthy Foes:** officers enter names on the Roll of Worthy Foes or strike them from it. Defeating a Worthy Foe earns Grace and shows "Worthy Foe" on their tooltip.
 - **The Grail:** officers and the Grail-Keeper give it to a bearer with 40 Grace who isn't under penance.
   - **Bearing it:** each hour carried in the open world (not in an instance, a city or an inn) earns the bearer 1 Grace, three times a week at most. The bearer lights shrines with a half-length vigil.
-  - **Losing it:** if the Horde slays the bearer, the Grail is lost to the slayer, and the whole Order suffers until it's home: every deed's Grace counts half, every shrine goes dark and none can be lit, and no one may declare. The whole guild is alerted, at every login too, and the slayer's tooltip and sightings say they carry it.
+  - **Losing it:** if the Horde slays the bearer in the open world, the Grail is lost to the slayer (if the shard didn't see who, name them within an hour with `/shard debt First Surname`), and the whole Order suffers until it's home: every deed's Grace counts half, every shrine goes dark and none can be lit, and no one may declare. The whole guild is alerted, at every login too, and the slayer's tooltip and sightings say they carry it.
   - **Recovering it:** two ways.
     - **Slay the taker:** whoever slays them (by their hand, or in that fight) brings it home.
     - **Seek it where it fell:** the Order needs both an honorable kill in the zone where it fell and a run of that zone's nearest dungeon (20 minutes inside), done by any members. The Book shows which parts are done and the dungeon to run, and the world map marks where it fell. Each part earns its doer 2 Grace; whoever finishes the second brings it home. The nearest dungeon for each zone is in `R.GRAIL_DUNGEON` in Rules.lua.
@@ -234,8 +234,8 @@ The shard reads the in-game rank names. The guild master is always the High Cler
 - Pilgrim (Wayfarer)
 - Companion (Fellow)
 - Sworn
-- Shieldbearer (Huscarl)
-- Knight-Clerist (Reeve)
+- Reeve (Shieldbearer, Huscarl)
+- Knight-Clerist (Knight)
 - Banneret (Banner Knight)
 - Preceptor (Warden)
 - Seneschal
@@ -298,7 +298,7 @@ Your shard shares records with the guild through guild addon messages, and catch
 
 ## Honest limits
 
-The shard is a witness, not a judge. Anyone determined to cheat can edit their own saved data. Every guildmate checks incoming records against the sender's rank: members can't write rulings, deeds or Anathemas. A member's own vows and kills, though, come from that member's own computer.
+The shard is a witness, not a judge. Anyone determined to cheat can edit their own saved data. Every guildmate checks incoming records against the author's rank: members can't write rulings, deeds or Anathemas. A fresh record must come from the author it names, and one carrying an officer's authority is passed on only by officers. When a member's shard passes on another member's own record, only the author's rank can be checked. A member's own vows and kills, though, come from that member's own computer.
 
 ## Installing
 

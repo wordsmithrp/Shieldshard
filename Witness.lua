@@ -114,7 +114,7 @@ function Witness.TickLowbie(minutes)
 end
 
 ns.On("DATA_READY", function()
-  if C_Timer then C_Timer.NewTicker(300, function() pcall(Witness.TickLowbie, 5) end) end
+  if C_Timer then C_Timer.NewTicker(300, function() ns.Try("Witness.TickLowbie", Witness.TickLowbie, 5) end) end
 end)
 
 ----------------------------------------------------------------------

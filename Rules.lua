@@ -15,8 +15,8 @@ R.RANKS = {
   { key = "pilgrim", name = "Pilgrim", match = { "pilgrim", "wayfarer", "initiate", "recruit" } },
   { key = "companion", name = "Companion", match = { "companion", "fellow" }, grace = 5, rites = { "firstblood" } },
   { key = "sworn", name = "Sworn", match = { "sworn" }, grace = 15, rites = { "oath" }, needsVow = true },
-  { key = "shieldbearer", name = "Shieldbearer", match = { "shieldbearer", "shield bearer", "huscarl" }, grace = 40, rites = { "vigil", "catechism" } },
-  { key = "knight", name = "Knight-Clerist", match = { "knight-clerist", "knight clerist", "reeve" }, grace = 80, rites = { "marks", "accolade" } },
+  { key = "shieldbearer", name = "Reeve", match = { "reeve", "shieldbearer", "shield bearer", "huscarl" }, grace = 40, rites = { "vigil", "catechism" } },
+  { key = "knight", name = "Knight-Clerist", match = { "knight-clerist", "knight clerist" }, grace = 80, rites = { "marks", "accolade" } },
   { key = "banneret", name = "Banneret", match = { "banneret", "banner knight", "banner" }, officer = true },
   { key = "preceptor", name = "Preceptor", match = { "preceptor", "warden" }, officer = true },
   { key = "seneschal", name = "Seneschal", match = { "seneschal" }, officer = true },
@@ -309,6 +309,8 @@ R.RELIC_GRACE = 40     -- Grace needed to carry it
 -- Bearing it pays a little: each hour carried in the open world (not in an instance, a city or an inn,
 -- and not dead) earns R.SOURCES.relicborne, a few times a week at most.
 R.RELIC_BEAR_MINUTES = 60
+-- a bearer slain by someone the shard didn't see has this long to name them; the Grail goes with the name
+R.GRAIL_NAME_MINUTES = 60
 -- The bearer relights a shrine in half the time (lighting only, not reconsecrating).
 R.RELIC_VIGIL_FACTOR = 0.5
 -- While the Horde holds it, the whole Order suffers:

@@ -160,5 +160,5 @@ ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
 end)
 
 ns.On("DATA_READY", function()
-  if C_Timer then C_Timer.NewTicker(15, function() pcall(Prayer.Tick) end) end
+  if C_Timer then C_Timer.NewTicker(15, function() ns.Try("Prayer.Tick", Prayer.Tick) end) end
 end)

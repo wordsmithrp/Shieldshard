@@ -83,6 +83,6 @@ local function build()
   if Minimap.HookScript then Minimap:HookScript("OnSizeChanged", place) end
 end
 
-ns.RegisterEvent("PLAYER_LOGIN", function() pcall(build) end)
-ns.On("DATA_CHANGED", function() pcall(M.Update) end)
-ns.On("DATA_READY", function() pcall(M.Update) end)
+ns.RegisterEvent("PLAYER_LOGIN", function() ns.Try("Minimap.build", build) end)
+ns.On("DATA_CHANGED", function() ns.Try("M.Update", M.Update) end)
+ns.On("DATA_READY", function() ns.Try("M.Update", M.Update) end)

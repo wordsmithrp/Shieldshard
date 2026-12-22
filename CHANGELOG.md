@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.22.0
+
+Fixes only.
+
+- **The Grail falls.** A bearer slain by the Horde now loses it. The shard failed silently before, so it could never be lost. If the shard didn't see the slayer, naming them within an hour (`/shard debt First Surname`) sends the Grail with them. Deaths in battlegrounds and dungeons don't count.
+- **Anathema can be declared again.** The button had been swearing a shrine declaration instead.
+- **Faults are no longer hidden.** The shard says once a session when something in it fails; `/shard errors` lists what.
+- **Forged records.** A fresh record is taken only from the member it names as its author. A record carrying an officer's authority, passed on by someone else, is taken only from an officer. A new member may wait for an officer to come online before the shrines and offices arrive.
+- **Reeve** is the rank between Sworn and Knight (40 Grace). It had been read as Knight-Clerist. Shieldbearer now shows as Reeve.
+- **The sponsor menu** lists every member, including the officer using it. Those who can't stand are greyed, with what they lack.
+- **Grace floors** hold after an offering, and an offering can't take you below your floor.
+
 ## 0.21.0 (first CurseForge release)
 
 - The version number now comes from the .toc, so the About panel and sync report it correctly.

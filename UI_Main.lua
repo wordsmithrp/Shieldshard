@@ -509,7 +509,7 @@ function UI.Refresh()
   tabs.chaplain:SetText(ns.ICanJudge() and "Inquisitor" or "Confessional")
   if current == "chaplain" and not judge then current = "mine" end
   for _, t in ipairs(TABS) do
-    if t.key == current and pages[t.key]:IsShown() then pcall(t.refresh, pages[t.key]) end
+    if t.key == current and pages[t.key]:IsShown() then ns.Try("window: " .. t.key, t.refresh, pages[t.key]) end
   end
 end
 
@@ -841,15 +841,28 @@ end
 
 -- An officer names a sponsor for a Pilgrim.
 function UI.SponsorDialog(name)
-  local opts = {}
-  for _, o in ipairs(UI.MemberOptions(true)) do
-    if not ns.SameName(o[2], name) and ns.RankStep(o[2]) >= R.RANK_STEP.sworn then opts[#opts + 1] = o end
+  -- those who may stand first; the rest below in grey, with what they lack
+  local opts, cannot, why = {}, {}, {}
+  for _, o in ipairs(UI.MemberOptions(false)) do
+    local who = o[2]
+    if ns.NameKey(who) ~= ns.NameKey(name) then
+      local ok, reason = ns.Fellowship.CanSponsor(who)
+      if ok then opts[#opts + 1] = o
+      else
+        why[who] = ns.Name(who) .. " can't stand sponsor: " .. reason .. "."
+        cannot[#cannot + 1] = { "|cff808080  " .. ns.Name(who) .. "  (" .. reason .. ")|r", who }
+      end
+    end
   end
+  local none = #opts == 0
+  for _, o in ipairs(cannot) do opts[#opts + 1] = o end
   local cur = ns.Fellowship.SponsorOf(name)
   UI.Form({ title = "A sponsor for " .. ns.Short(name), width = 420, options = opts,
-    text = (cur and ("Now: " .. ns.Name(cur) .. ". ") or "") .. "Choose a Sworn member or higher to stand sponsor. They need the Grace to sponsor and must not be under penance.",
+    text = (cur and ("Now: " .. ns.Name(cur) .. ". ") or "") .. "Choose a Sworn member or higher to stand sponsor. They need " .. R.SPONSOR_GRACE .. " Grace and must not be under penance." ..
+      (none and "\n\n|cffd09050No one can stand sponsor yet. What each member lacks is shown beside their name.|r" or ""),
     buttons = { { "Assign", function(who)
       if not who then ns.Print("Choose a sponsor."); return true end
+      if why[who] then ns.Print(why[who]); return true end
       local ok, err = ns.Fellowship.Sponsor(name, who)
       ns.Print(ok and (ns.Name(who) .. " now stands sponsor for " .. ns.Name(name) .. ".") or (err or "Could not assign the sponsor."))
       if not ok then return true end
@@ -946,7 +959,7 @@ function UI.DeclareDialog()
             C_Timer.After(0, function()
               UI.Form({ title = "Anathema", width = 440, input = "", text = "The reason, as it will be read at moot:",
                 buttons = { { "Declare", function(_, reason)
-                  local ok, err = ns.War.Declare(guild ~= "" and "" or name, guild, reason)
+                  local ok, err = ns.War.DeclareAnathema(guild ~= "" and "" or name, guild, reason)
                   if not ok and err then ns.Print(err) end
                 end }, { "Cancel" } } })
             end)

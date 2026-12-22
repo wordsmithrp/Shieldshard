@@ -520,10 +520,10 @@ end
 
 ns.On("DATA_READY", function()
   if C_Timer then
-    C_Timer.After(20, function() pcall(Vows.CheckStanding) end)
-    C_Timer.NewTicker(60, function() pcall(Vows.CheckStanding) end)
+    C_Timer.After(20, function() ns.Try("Vows.CheckStanding", Vows.CheckStanding) end)
+    C_Timer.NewTicker(60, function() ns.Try("Vows.CheckStanding", Vows.CheckStanding) end)
   end
 end)
 ns.On("ROW_ARRIVED", function(coll, key)
-  if coll == "penitents" or coll == "rulings" then pcall(Vows.CheckStanding) end
+  if coll == "penitents" or coll == "rulings" then ns.Try("Vows.CheckStanding", Vows.CheckStanding) end
 end)
