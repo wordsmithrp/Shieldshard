@@ -146,3 +146,5 @@ ns.RegisterEvent("PLAYER_LOGIN", function()
     pcall(GameTooltip.HookScript, GameTooltip, "OnTooltipSetUnit", function(tt) pcall(addLine, tt) end)
   end
 end)
+
+ns.On("UNNAMED_KILL", function() ns.Try("Witness.OnHonorableKill", Witness.OnHonorableKill, "one of the Horde") end)

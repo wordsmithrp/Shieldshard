@@ -104,7 +104,7 @@ function Conduct.OnKill(name, honorable, mine, foe)
   if Conduct.InBattleground() then return end
   local list = killsOf[k] or {}
   local fresh = {}
-  for _, at in ipairs(list) do if t - at < R.CAMP_MINUTES * 60 then fresh[#fresh + 1] = at end end
+  for _, at in ipairs(list) do if t - at < R.CAMP_MINUTES * 60 and t - at >= 10 then fresh[#fresh + 1] = at end end
   fresh[#fresh + 1] = t
   killsOf[k] = fresh
   if #fresh >= R.CAMP_KILLS and not (campedAt[k] and t - campedAt[k] < R.CAMP_MINUTES * 60) then
@@ -266,8 +266,11 @@ local DESERTER = 26013
 local function hasDeserter()
   if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
     for i = 1, 40 do
-      local a = C_UnitAuras.GetAuraDataByIndex("player", i, "HARMFUL")
+      -- in a fight the game may refuse to show auras at all: then nothing is known
+      local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HARMFUL")
+      if not ok or ns.IsSecret(a) then return nil end
       if not a then break end
+      if ns.IsSecret(a.spellId) or ns.IsSecret(a.name) then return nil end
       if a.spellId == DESERTER or a.name == "Deserter" then return true, a.expirationTime end
     end
     return false
@@ -285,6 +288,7 @@ end
 function Conduct.CheckDeserter(quiet)
   if not ready() then return end
   local has = hasDeserter()
+  if has == nil then return end
   if has and not ns.char.deserter then
     ns.char.deserter = ns.Now()
     if quiet then return end

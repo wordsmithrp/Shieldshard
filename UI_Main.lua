@@ -1228,7 +1228,7 @@ function UI.CreditDialog(key)
     end }, { "Cancel" } } })
 end
 
--- "Chapter of Southshore  ·  sponsor Hilda  ·  shield-sibling Pip  ·  marks 2/6"
+-- "Chapter of Southshore  ·  sponsor Hilda  ·  shield-sibling Pip  ·  marks 2 of 6"
 function UI.RecordLine(name)
   local F = ns.Fellowship
   local prof = F.Profile(name)
@@ -1237,9 +1237,7 @@ function UI.RecordLine(name)
   if sp then parts[#parts + 1] = "sponsor " .. ns.Name(sp) end
   local sib = F.SiblingOf(name)
   if sib then parts[#parts + 1] = "shield-sibling " .. sib end
-  local n = 0
-  for _ in pairs(F.MarksOf(name)) do n = n + 1 end
-  parts[#parts + 1] = "marks " .. n .. "/" .. #R.MARK_SHRINES
+  parts[#parts + 1] = "marks " .. F.MarkTally(name)
   return table.concat(parts, "   |cff8a8a8a-|r   ")
 end
 

@@ -1,7 +1,7 @@
 -- Shieldshard: the Service Record (Rule, Section IX). Chapter, sponsor, shield-sibling, epithets and
 -- pilgrim's marks. The shard fills in what it can see for itself:
 --   * the chapter, assigned by an officer (or a Castellan, into or out of their own chapter)
---   * pilgrim's marks, by standing at the placed holy shrines
+--   * pilgrim's marks, by praying at a shrine that is active and lit
 --   * sorties survived with a shield-sibling
 --   * a sponsored Pilgrim rising in rank
 local ADDON, ns = ...
@@ -277,30 +277,44 @@ function Fellow.MarksOf(name)
   return out
 end
 
-function Fellow.HasAllMarks(name)
-  local m = Fellow.MarksOf(name)
-  for _, k in ipairs(R.MARK_SHRINES) do if not m[k] then return false end end
+function Fellow.MarkCount(name)
+  local n = 0
+  for _ in pairs(Fellow.MarksOf(name)) do n = n + 1 end
+  return n
+end
+function Fellow.HasAllMarks(name) return Fellow.MarkCount(name) >= R.MARKS_NEEDED end
+
+-- "2 of 6", or "7" once the pilgrimage is complete
+function Fellow.MarkTally(name)
+  local n = Fellow.MarkCount(name)
+  return n <= R.MARKS_NEEDED and (n .. " of " .. R.MARKS_NEEDED) or tostring(n)
+end
+
+-- I have prayed at this shrine. `lit`: known to be lit (a second at a Cleansing may finish a moment before
+-- the leader's light reaches them).
+function Fellow.EarnMark(key, lit)
+  if not key or not ns.Data.Ready() then return false end
+  local me, def, st = ns.PlayerName(), R.SHRINE[key], ns.Shrines.State(key)
+  if not def or not st.active or Fellow.MarksOf(me)[key] then return false end
+  if not (lit or st.lit) then
+    ns.Print("The lamp at " .. def.name .. " is dark. Pray here while it's lit, and you earn a pilgrim's mark.")
+    return false
+  end
+  if not ns.Data.Put("marks", ns.NameKey(me) .. "#" .. key, { who = me, shrine = key, at = ns.Now() }) then return false end
+  ns.Grace.Earn("marked", key, def.name)
+  ns.Announce("A pilgrim's mark: " .. def.name .. " (" .. Fellow.MarkTally(me) .. ").", 1, 0.9, 0.6, "chime")
+  if Fellow.MarkCount(me) == R.MARKS_NEEDED then
+    ns.Data.Chronicle("pilgrimage", me .. " completed the pilgrimage of the shrines.")
+  end
   return true
 end
 
-local isMark = {}
-for _, k in ipairs(R.MARK_SHRINES) do isMark[k] = true end
-
-function Fellow.CheckMark()
-  if not ns.Data.Ready() then return end
-  local here = ns.Shrines.Here()
-  if not here or not isMark[here] then return end
-  local me = ns.PlayerName()
-  if Fellow.MarksOf(me)[here] then return end
-  ns.Data.Put("marks", ns.NameKey(me) .. "#" .. here, { who = me, shrine = here, at = ns.Now() })
-  ns.Grace.Earn("marked", here, R.SHRINE[here].name)
-  local n = 0
-  for _ in pairs(Fellow.MarksOf(me)) do n = n + 1 end
-  ns.Announce("A pilgrim's mark: " .. R.SHRINE[here].name .. " (" .. n .. " of " .. #R.MARK_SHRINES .. ").", 1, 0.9, 0.6, "chime")
-  if n == #R.MARK_SHRINES then
-    ns.Data.Chronicle("pilgrimage", me .. " completed the pilgrimage of the holy places.")
-  end
-end
+-- The Oath, the Lighting or the Cleansing, spoken to the end at a shrine, is a prayer there. Call and
+-- response isn't: a rite can be written two lines long.
+ns.On("PRAYED", function(_, kind, shrine)
+  if kind == "chorus" then return end
+  Fellow.EarnMark(shrine or ns.Shrines.Here())
+end)
 
 ----------------------------------------------------------------------
 -- Sorties with a shield-sibling, and sponsored Pilgrims rising
@@ -309,6 +323,7 @@ local fight = nil -- { kills = n }
 
 ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() fight = { kills = 0 } end)
 ns.On("HONORABLE_KILL", function() if fight then fight.kills = fight.kills + 1 end end)
+ns.On("UNNAMED_KILL", function() if fight then fight.kills = fight.kills + 1 end end)
 ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
   local f = fight
   fight = nil
@@ -350,7 +365,6 @@ end)
 ns.On("DATA_READY", function()
   ns.Try("Fellow.UpdateProfile", Fellow.UpdateProfile)
   if C_Timer then
-    C_Timer.NewTicker(10, function() ns.Try("Fellow.CheckMark", Fellow.CheckMark) end)
     C_Timer.NewTicker(300, function() ns.Try("Fellow.UpdateProfile", Fellow.UpdateProfile) end)
   end
 end)

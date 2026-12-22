@@ -220,8 +220,18 @@ function UI.ShrineLore(key)
   lines[#lines + 1] = st.desecrated and (RED .. "Desecrated by " .. tostring(st.desecratedBy) .. ". It takes two to cleanse it.|r")
     or st.lit and (GOLD .. "Lit by " .. ns.Name(st.litBy) .. ". It fades in " .. (ns.Left(st.fades):gsub(" left", "")) .. ".|r")
     or "The lamp is dark."
+  local me = ns.PlayerName()
+  if st.active then
+    lines[#lines + 1] = ns.Fellowship.MarksOf(me)[key] and (GREY .. "You have your pilgrim's mark from here (" .. ns.Fellowship.MarkTally(me) .. ").|r")
+      or (GREY .. "Pray here while the lamp is lit, and you earn a pilgrim's mark (" .. ns.Fellowship.MarkTally(me) .. ").|r")
+  end
   local near = ns.Shrines.Here() == key
   local buttons = {}
+  if near and st.active and st.lit then
+    buttons[#buttons + 1] = { "Pray here", function()
+      return tell(ns.Rites.OpenOath(st.def.name, "Kneel, and speak the Oath one line at a time. Stay near the shrine until the end."))
+    end }
+  end
   if near and st.active then
     buttons[#buttons + 1] = { st.desecrated and "Begin the Cleansing" or (st.lit and "Speak the rite" or "Light the lamp"), function() return tell(ns.Rites.Light(key)) end }
   end

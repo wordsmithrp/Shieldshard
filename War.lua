@@ -448,7 +448,7 @@ end
 -- Kills
 ----------------------------------------------------------------------
 local recent = {}
-local recentMine, recentCredited = {}, {} -- same kill: was it by my hand, was it credited
+local recentMine, recentCredited, recentHonor = {}, {}, {} -- same kill: by my hand? credited? known to be honorable?
 
 -- A player died and the shard credits me: `honorable` from an honorable kill (mine or my group's),
 -- `mine` when the game said I slew them myself ("You have slain X!"). Only my own kill can touch Mercy.
@@ -467,21 +467,24 @@ function War.OnKill(name, honorable, mine)
   local full = foe and foe.name or name
   local k = ns.NameKey(full)
   local t = ns.Now()
-  if mine and not honorable and foe and foe.hostile and ns.Vows then ns.Vows.OnSlewPlayer(full, foe) end
-  -- the same kill, noticed two ways. My killing blow may come after the honorable kill was seen as
-  -- a shared one: then it upgrades that kill (credit, and "by my hand"), without counting it twice.
-  local upgrade = false
-  if recent[k] and t - recent[k] < 10 then
-    if mine and not (recentMine[k] and t - recentMine[k] < 10) then upgrade = true else return end
-  end
+  -- The same kill, noticed more than one way, in any order: seen to fall, its honor, my killing blow. Each
+  -- adds what it knows, and nothing is counted twice.
+  local function lately(m) return m[k] and t - m[k] < 10 or false end
+  local again, wasMine, wasHonor, wasCredited = lately(recent), lately(recentMine), lately(recentHonor), lately(recentCredited)
+  if mine and not honorable and not wasHonor and foe and foe.hostile and ns.Vows then ns.Vows.OnSlewPlayer(full, foe) end
+  local newMine, newHonor = mine and not wasMine, honorable and not wasHonor
+  if again and not newMine and not newHonor then return end
   recent[k] = t
   if mine then recentMine[k] = t end
-  if upgrade then
-    for _, lk in ipairs(ns.char.lastKills or {}) do
-      if lk.name == full and t - (lk.at or 0) < 10 then lk.mine = true; break end
-    end
+  if honorable then recentHonor[k] = t end
+  mine, honorable = mine or wasMine, honorable or wasHonor
+  ns.char.lastKills = ns.char.lastKills or {}
+  local entry
+  if again then
+    for _, lk in ipairs(ns.char.lastKills) do if lk.name == full and t - (lk.at or 0) < 20 then entry = lk; break end end
+  end
+  if entry then entry.mine, entry.honorable = mine, honorable
   else
-    ns.char.lastKills = ns.char.lastKills or {}
     table.insert(ns.char.lastKills, 1, { name = full, level = foe and foe.level, honorable = honorable, mine = mine, at = t })
     while #ns.char.lastKills > 10 do table.remove(ns.char.lastKills) end
   end
@@ -490,19 +493,19 @@ function War.OnKill(name, honorable, mine)
   -- nothing. Deeds are credited for my own killing blow, or (R.KILL_CREDIT "fight") for a foe I was
   -- fighting: my target, or targeting me, within R.FOUGHT_SECONDS. A bystander gets nothing.
   local credited = mine or (R.KILL_CREDIT ~= "blow" and War.Fought(full))
-  if upgrade then
-    -- already credited the first time: nothing more to earn
-    if recentCredited[k] and t - recentCredited[k] < 10 then return end
-  else
-    if not credited and War.Diag then local d = War.Diag(); d.bystander = (d.bystander or 0) + 1 end
+  if not again or newHonor then
+    if not again and not credited and War.Diag then local d = War.Diag(); d.bystander = (d.bystander or 0) + 1 end
     if honorable then ns.Fire("HONORABLE_KILL", full) end
     ns.Fire("KILL", full, honorable, mine, foe)
     if ns.Witness then
       if honorable then ns.Try("Witness.OnHonorableKill", ns.Witness.OnHonorableKill, full) end
       if foe and (honorable or mine) then ns.Try("Witness.OnSlewHunter", ns.Witness.OnSlewHunter, foe) end
     end
+  elseif honorable and credited and not wasCredited then
+    -- it looked like someone else's kill, until my blow was known
+    ns.Fire("KILL_CLAIMED", full)
   end
-  if not credited then return end
+  if not credited or wasCredited then return end
   recentCredited[k] = t
   -- a Blood Debt on them is settled
   local dkey, dd = War.DebtFor(full)
@@ -581,7 +584,9 @@ War.Diag = diag
 ns.RegisterEvent("CHAT_MSG_COMBAT_HONOR_GAIN", function(text)
   local d = diag()
   d.honorMsgs = d.honorMsgs + 1
-  if type(text) ~= "string" or ns.IsSecret(text) then return end
+  if ns.IsSecret(text) then d.honorHidden = (d.honorHidden or 0) + 1; return end
+  if type(text) ~= "string" then return end
+  d.honorText = text:sub(1, 120) -- the last one, so its wording can be read
   local v = War.VictimFromHonor(text)
   if v then d.named = d.named + 1; War.OnKill(v, true, false) end
 end)
@@ -603,28 +608,50 @@ end)
 local recentDeaths = {} -- { name, t }
 local lastFoeTarget     -- { name, t }
 
+-- true, false, or nil when the game won't say
+local function isDead(unit)
+  local okD, dead = pcall(UnitIsDeadOrGhost, unit)
+  if okD and dead ~= nil and not ns.IsSecret(dead) then
+    if dead then return true end
+    return false
+  end
+  local okH, hp = pcall(UnitHealth, unit)
+  if okH and type(hp) == "number" and not ns.IsSecret(hp) then return hp <= 0 end
+end
+
+local function isPlayer(unit)
+  if not unit or not UnitExists(unit) then return false end
+  local ok, p = pcall(UnitIsPlayer, unit)
+  return ok and not ns.IsSecret(p) and p and true or false
+end
+
 local function noteTarget()
-  if not UnitExists("target") then return end
-  local okP, isPlayer = pcall(UnitIsPlayer, "target")
-  if not okP or ns.IsSecret(isPlayer) or not isPlayer then return end
+  if not isPlayer("target") then return end
   local f = learn("target")
-  if f and f.hostile then lastFoeTarget = { name = f.name, t = ns.Now() }; f.targetedAt = ns.Now() end
+  if not f or not f.hostile then return end
+  -- turning to a corpse is not fighting it
+  if isDead("target") then return end
+  lastFoeTarget = { name = f.name, t = ns.Now() }
+  f.targetedAt, f.aliveAt, f.deadAt = ns.Now(), ns.Now(), nil
 end
 War.LastFoeTarget = function() return lastFoeTarget end
 
-local function noteDeath(unit)
-  if not unit or not UnitExists(unit) then return end
-  local okP, isPlayer = pcall(UnitIsPlayer, unit)
-  if not okP or ns.IsSecret(isPlayer) or not isPlayer then return end
-  local okD, dead = pcall(UnitIsDeadOrGhost, unit)
-  if not okD or ns.IsSecret(dead) or not dead then
-    local okH, hp = pcall(UnitHealth, unit)
-    if not (okH and type(hp) == "number" and not ns.IsSecret(hp) and hp <= 0) then return end
+-- `scan`: looking round after an honorable kill. A corpse I never saw alive is somebody's older kill.
+local function noteDeath(unit, scan)
+  if not isPlayer(unit) then return end
+  local dead, t = isDead(unit), ns.Now()
+  if not dead then
+    local n = dead == false and ns.UnitFullName(unit)
+    local f = n and War.foes[n]
+    if f then f.aliveAt, f.deadAt = t, nil end
+    if n and not f and not scan then f = learn(unit); if f then f.aliveAt = t end end
+    return
   end
   local f = learn(unit)
   if not f or not f.hostile then return end
-  local t = ns.Now()
-  for _, r in ipairs(recentDeaths) do if r.name == f.name and t - r.t < 10 then return end end
+  local lying = f.deadAt and t - f.deadAt < 120 -- the same corpse, still there
+  f.deadAt = t
+  if lying or (scan and not (f.aliveAt and t - f.aliveAt < 60)) then return end
   table.insert(recentDeaths, 1, { name = f.name, t = t })
   while #recentDeaths > 20 do table.remove(recentDeaths) end
   diag().seenDying = diag().seenDying + 1
@@ -634,6 +661,14 @@ local function noteDeath(unit)
     local okC, inCombat = pcall(UnitAffectingCombat, "player")
     if okC and inCombat == true then War.OnKill(f.name, false, false) end
   end
+end
+
+-- Everyone I can see: my target, my group's targets, and the nameplates.
+local function scanDeaths()
+  for _, u in ipairs({ "target", "focus", "mouseover", "targettarget", "pettarget" }) do noteDeath(u, true) end
+  local raid = IsInRaid and IsInRaid()
+  for i = 1, raid and 40 or 4 do noteDeath((raid and "raid" or "party") .. i .. "target", true) end
+  for i = 1, 40 do noteDeath("nameplate" .. i, true) end
 end
 War._NoteDeath = noteDeath
 
@@ -655,7 +690,8 @@ end
 -- honorable kill beside it (within R.PAIR_SECONDS) was on a grey player, or gave no honor.
 ----------------------------------------------------------------------
 local pendingBlow   -- { name, t, honorable }
-local lastHonorAt   -- an honorable kill not yet paired with a blow
+local lastHonor     -- { name, t }: an honorable kill given to a foe seen to fall; the blow may follow
+local waiting = {}  -- honorable kills with no name yet: { t, foe }
 
 local function nameFromGUID(guid)
   if type(guid) ~= "string" or ns.IsSecret(guid) or not guid:find("^Player%-") then return nil end
@@ -691,7 +727,8 @@ function War.OnBlow(victim)
   local t = ns.Now()
   pendingBlow = { name = victim, t = t, honorable = false }
   -- the honorable kill sometimes comes a moment before the blow
-  if lastHonorAt and t - lastHonorAt <= 1 then pendingBlow.honorable = true; lastHonorAt = nil end
+  if lastHonor and t - lastHonor.t <= R.PAIR_SECONDS and ns.SameName(lastHonor.name, victim) then pendingBlow.honorable = true; lastHonor = nil
+  elseif waiting[1] and t - waiting[1].t <= R.PAIR_SECONDS then pendingBlow.honorable = true; table.remove(waiting, 1).done = "blow" end
   if C_Timer then C_Timer.After(R.PAIR_SECONDS, settleBlow) else settleBlow() end
 end
 
@@ -720,6 +757,78 @@ end
 
 ns.RegisterEvent("PARTY_KILL", function(a1, a2) ns.Try("War.OnPartyKill", War.OnPartyKill, a1, a2) end)
 
+-- What became of the last honorable kills, for /shard kills (kept on this computer only).
+local function logKill(how, name)
+  ns.char.killLog = ns.char.killLog or {}
+  table.insert(ns.char.killLog, 1, { at = ns.Now(), how = how, name = name, zone = War.Zone and War.Zone() or nil })
+  while #ns.char.killLog > 20 do table.remove(ns.char.killLog) end
+end
+
+-- Was I fighting any Horde player just now?
+function War.InFight()
+  local t = ns.Now()
+  for _, f in pairs(War.foes) do
+    if f.hostile and ((f.struckMe and t - f.struckMe <= R.FOUGHT_SECONDS) or (f.targetedAt and t - f.targetedAt <= R.FOUGHT_SECONDS)) then return true end
+  end
+  return false
+end
+
+-- Has this foe had their honorable kill already, or is it bound to a blow of mine not yet settled?
+local function counted(name)
+  if pendingBlow and pendingBlow.honorable and ns.SameName(pendingBlow.name, name) then return true end
+  local at = recentHonor[ns.NameKey(name)]
+  return at ~= nil and ns.Now() - at < 10
+end
+
+local function takeDeath()
+  local t = ns.Now()
+  for i = #recentDeaths, 1, -1 do if t - recentDeaths[i].t > 10 then table.remove(recentDeaths, i) end end
+  while recentDeaths[1] do
+    local r = table.remove(recentDeaths, 1)
+    if not counted(r.name) then return r.name end
+  end
+end
+
+local function standsYet(name)
+  for _, u in ipairs({ "target", "focus", "mouseover" }) do
+    if isPlayer(u) and isDead(u) == false then
+      local n = ns.UnitFullName(u)
+      if n and ns.SameName(n, name) then return true end
+    end
+  end
+  return false
+end
+
+local function giveHonor(name, how)
+  local d = diag()
+  d[how] = (d[how] or 0) + 1
+  logKill(how, name)
+  War.OnKill(name, true, false)
+end
+
+-- An honorable kill the shard can't put a name to. If I was fighting the Horde it counts for all that needs
+-- no name: the road, the zones, a shrine held, First Blood. A Blood Debt or a declaration needs the name.
+local function unnamed()
+  local d = diag()
+  if not War.InWorld() then d.inside = (d.inside or 0) + 1; return logKill("inside") end
+  if not War.InFight() then d.bystander = (d.bystander or 0) + 1; return logKill("near") end
+  d.unnamed = (d.unnamed or 0) + 1
+  logKill("unnamed")
+  ns.Fire("UNNAMED_KILL")
+end
+
+local function lookAgain(w, last)
+  if w.done then return end
+  scanDeaths()
+  local name = takeDeath()
+  local how = "matched"
+  if not name and last and w.foe and not counted(w.foe) and not standsYet(w.foe) then name, how = w.foe, "fromTarget" end
+  if not name and not last then return end
+  w.done = how
+  for i, x in ipairs(waiting) do if x == w then table.remove(waiting, i); break end end
+  if name then giveHonor(name, how) else unnamed() end
+end
+
 local lastCount, lastKind
 function War.OnKillCountChanged()
   local n, kind = killCount()
@@ -733,23 +842,24 @@ function War.OnKillCountChanged()
   -- my own blow takes the first honorable kill that comes with it
   if pendingBlow and not pendingBlow.honorable and ns.Now() - pendingBlow.t <= R.PAIR_SECONDS then
     pendingBlow.honorable = true
+    logKill("blow", pendingBlow.name)
     gained = gained - 1
     if gained <= 0 then return end
-  elseif not pendingBlow then
-    lastHonorAt = ns.Now()
   end
-  local t = ns.Now()
-  for i = #recentDeaths, 1, -1 do if t - recentDeaths[i].t > 10 then table.remove(recentDeaths, i) end end
-  local usedTarget = false
+  scanDeaths()
   for _ = 1, gained do
-    local r = table.remove(recentDeaths, 1)
-    if r then
-      d.matched = d.matched + 1
-      War.OnKill(r.name, true, false)
-    elseif not usedTarget and lastFoeTarget and t - lastFoeTarget.t <= 15 then
-      usedTarget = true
-      d.fromTarget = d.fromTarget + 1
-      War.OnKill(lastFoeTarget.name, true, false)
+    local name = takeDeath()
+    if name then
+      lastHonor = { name = name, t = ns.Now() }
+      giveHonor(name, "matched")
+    else
+      -- the blow, or the sight of the fallen, may come a moment later
+      local w = { t = ns.Now(), foe = lastFoeTarget and ns.Now() - lastFoeTarget.t <= 15 and lastFoeTarget.name or nil }
+      waiting[#waiting + 1] = w
+      if C_Timer then
+        for _, s in ipairs({ 0.3, 1 }) do C_Timer.After(s, function() ns.Try("War.lookAgain", lookAgain, w) end) end
+        C_Timer.After(R.PAIR_SECONDS, function() ns.Try("War.lookAgain", lookAgain, w, true) end)
+      else lookAgain(w, true) end
     end
   end
 end
@@ -1100,6 +1210,17 @@ ns.On("KILL", function(name, honorable, mine)
   if not q or not q.zone or q.kill or mainZone() ~= q.zone then return end
   if not (mine or (R.KILL_CREDIT ~= "blow" and War.Fought(name))) then return end
   ns.Try("War.seek", seek, "kill", name)
+end)
+
+-- one with no name counts too; and one that proved to be mine a moment later
+ns.On("UNNAMED_KILL", function()
+  local q = War.GrailQuest()
+  if q and q.zone and not q.kill and mainZone() == q.zone then ns.Try("War.seek", seek, "kill", "an honorable kill") end
+end)
+ns.On("KILL_CLAIMED", function(name)
+  ns.Try("War.OnDeclaredKill", War.OnDeclaredKill, name, true, true)
+  local q = War.GrailQuest()
+  if q and q.zone and not q.kill and mainZone() == q.zone then ns.Try("War.seek", seek, "kill", name) end
 end)
 
 -- a run of the nearest dungeon: inside it for R.GRAIL_DUNGEON_MINUTES

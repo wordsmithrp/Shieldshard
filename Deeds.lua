@@ -85,7 +85,12 @@ end
 function Deeds.OnKill(name, honorable, mine, foe)
   if not ready() then return end
   if mine or honorable then struckYielded(name, mine) end
-  if not honorable then return end
+  if honorable then Deeds.OnHonor() end
+end
+
+-- What an honorable kill earns whoever it was.
+function Deeds.OnHonor()
+  if not ready() then return end
   local zone = GetZoneText and GetZoneText() or ""
   -- a shrine held
   local here = ns.Shrines.Here()
@@ -239,6 +244,7 @@ end
 ----------------------------------------------------------------------
 ns.RegisterEvent("CHAT_MSG_TEXT_EMOTE", function(text, sender) ns.Try("Deeds.OnEmote", Deeds.OnEmote, text, sender) end)
 ns.On("KILL", function(...) ns.Try("Deeds.OnKill", Deeds.OnKill, ...) end)
+ns.On("UNNAMED_KILL", function() ns.Try("Deeds.OnHonor", Deeds.OnHonor) end)
 ns.RegisterEvent("UNIT_SPELLCAST_SENT", function(...) ns.Try("Deeds.OnSpellSent", Deeds.OnSpellSent, ...) end)
 ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(...) ns.Try("Deeds.OnSpellDone", Deeds.OnSpellDone, ...) end)
 ns.RegisterEvent("TRADE_SHOW", function() ns.Try("Deeds.OnTradeShow", Deeds.OnTradeShow) end)

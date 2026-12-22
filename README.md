@@ -207,7 +207,7 @@ My Shard and each member's record on the Roll now show the following.
   - **Shield-sibling:** the bond holds once both of you name each other. Coming through a fight that had an honorable kill, with your shield-sibling alive beside you, earns Grace.
   - **Sponsor:** a member with 15 Grace who isn't under penance can stand sponsor for an unsponsored Pilgrim. Officers can also assign one with **Assign a sponsor** in a Pilgrim's Service Record. When that Pilgrim rises in rank, the sponsor earns Grace.
 - **Epithets:** officers award them from a member's record ("the Unbroken"). The rest are on the Roll of Honor.
-- **Pilgrim's marks:** earned by standing at the holy shrines once officers place them: Northshire Abbey, the Cathedral, Southshore, Refuge Pointe, Chillwind Camp and Uther's Tomb. Each mark earns Grace, and all six complete the marks needed for Knight-Clerist.
+- **Pilgrim's marks:** earned by praying at a shrine that is active and lit: press **Pray here** when the shrine speaks, or finish the Oath, the Lighting or the Cleansing there. Any shrine will do, but each gives its mark only once. Each mark earns Grace, and six complete the marks needed for Knight-Clerist. Marks already earned still count.
 
 ## The High Clerist's calls
 
@@ -325,7 +325,9 @@ Forever also gives the honorable kill to every player near a kill, so an honorab
 - you landed the killing blow, or
 - you were in that fight: the foe was your target, or was targeting you, in the last 20 seconds.
 
-Standing nearby while someone else does the work earns nothing. To credit killing blows only, set `R.KILL_CREDIT = "blow"` in Rules.lua. `/shard kills` counts your killing blows and the kills you were only near.
+When the shard can't tell who fell, but you were fighting a Horde player in the last 20 seconds, the honorable kill still counts for everything that needs no name: the zone's tally, the road, a shrine held, being outnumbered, First Blood and seeking the Grail. A Blood Debt, a declaration, a Worthy Foe or an Anathema needs the name. When guildmates share an unnamed kill, the Order counts it once.
+
+Standing nearby while someone else does the work earns nothing. To credit killing blows only, set `R.KILL_CREDIT = "blow"` in Rules.lua. `/shard kills` counts your killing blows and the kills you were only near, and says what became of each of your last honorable kills.
 
 ## Sync
 

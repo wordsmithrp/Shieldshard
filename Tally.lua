@@ -164,8 +164,31 @@ function Tally.OnKill(foe)
 end
 ns.On("HONORABLE_KILL", function(foe) ns.Try("Tally.OnKill", Tally.OnKill, foe) end)
 
+ns.On("KILL_CLAIMED", function(foe) ns.Try("Tally.OnKill", Tally.OnKill, foe) end)
+
+-- A kill with no name can't be matched to a guildmate's by the foe, only by the moment. If a guildmate beside
+-- me told of a kill then, it is taken for the same one: the Order's count may miss one, but never invents one.
+local told = {} -- { from, t, named }
+function Tally.OnUnnamed()
+  if not ns.War.InWorld() then return end
+  local z, t0 = ns.War.MainZone(), ns.Now()
+  Tally.Add("z", z)
+  ns.Comm.ToNames({ op = "K", n = "?" }, nearNames())
+  local function settle()
+    for _, x in ipairs(told) do
+      if math.abs(x.t - t0) <= 5 and (x.named or ns.NameKey(x.from) < ns.NameKey(ns.PlayerName())) then return end
+    end
+    Tally.Add("k", z)
+  end
+  if C_Timer then C_Timer.After(7, function() ns.Try("Tally.settle", settle) end) else settle() end
+end
+ns.On("UNNAMED_KILL", function() ns.Try("Tally.OnUnnamed", Tally.OnUnnamed) end)
+
 ns.Comm.NEAR.K = function(sender, msg)
   if type(msg.n) ~= "string" or msg.n == "" then return end
+  table.insert(told, 1, { from = ns.Name(sender), t = ns.Now(), named = msg.n ~= "?" })
+  while #told > 30 do table.remove(told) end
+  if msg.n == "?" then return end
   local c = claim(ns.Clean(msg.n, 80))
   c.others[ns.Name(sender)] = msg.b == true or c.others[ns.Name(sender)] or false
 end

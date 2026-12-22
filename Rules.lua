@@ -50,7 +50,7 @@ R.RITES = {
   { key = "oath", name = "The Oath", desc = "sworn before the High Clerist or a Preceptor and two witnesses" },
   { key = "vigil", name = "Vigil of Arms", desc = "a completed vigil" },
   { key = "catechism", name = "The Catechism", desc = "examination on the Rule, the vows and Saint Mara" },
-  { key = "marks", name = "Pilgrim's marks", desc = "the pilgrimage of the holy places" },
+  { key = "marks", name = "Pilgrim's marks", desc = "prayer at six lit shrines" },
   { key = "accolade", name = "The Accolade", desc = "knighted before the High Clerist" },
 }
 R.RITE = {}
@@ -509,8 +509,9 @@ R.CHAPTERS = {
 }
 R.NO_CHAPTER = "Unchaptered"
 
--- Pilgrim's marks (Rule, Section VIII): earned by standing at these placed shrines.
-R.MARK_SHRINES = { "northshire", "cathedral", "southshore", "refuge", "chillwind", "uther" }
+-- Pilgrim's marks (Rule, Section VIII): one for each shrine a member has prayed at while it was active and
+-- lit. Any shrines will do, each counted once; this many complete the pilgrimage.
+R.MARKS_NEEDED = 6
 
 R.SPONSOR_GRACE = 15     -- Grace needed to sponsor a Pilgrim
 

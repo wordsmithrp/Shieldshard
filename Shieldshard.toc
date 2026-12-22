@@ -2,7 +2,7 @@
 ## Title: |cffe8d27aShieldshard|r
 ## Notes: The Shieldshard of the Knights of the Road: vows, penance, Grace, Anathema, Blood Debts and the Book of the Road. Syncs between brothers and sisters.
 ## Author: Gorm Anvilmar
-## Version: 0.23.0
+## Version: 0.23.1
 ## X-Credits: Kill detection and some shared plumbing (events, roster, addon messages, serializer, minimap button) adapted from Ironforged by Firebird Bronze, with permission
 ## X-License: GPLv3
 ## SavedVariables: ShieldshardDB

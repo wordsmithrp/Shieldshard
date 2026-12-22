@@ -567,7 +567,15 @@ SlashCmdList.SHIELDSHARD = function(msg)
     ns.Print("Honor messages: " .. d.honorMsgs .. " (" .. d.named .. " naming the victim). \"You have slain\" lines: " .. d.slainMsgs ..
       ". Kill-count rises: " .. d.counts .. " (" .. d.matched .. " matched to a foe seen dying, " .. d.fromTarget ..
       " to your last Horde target). Horde players seen dying: " .. d.seenDying .. ". Your killing blows: " .. (d.blows or 0) ..
-      ". Kills you were only near (no credit): " .. (d.bystander or 0) .. ".")
+      ". Counted without a name: " .. (d.unnamed or 0) .. ". Kills you were only near (no credit): " .. (d.bystander or 0) ..
+      ". In a battleground or dungeon, unnamed: " .. (d.inside or 0) .. ".")
+    if d.honorText then ns.Print("The last honor message: \"" .. d.honorText .. "\"") end
+    if d.honorHidden then ns.Print("Honor messages the game hid: " .. d.honorHidden .. ".") end
+    local HOW = { matched = "seen to fall", fromTarget = "your last target", blow = "your killing blow", unnamed = "counted, no name",
+      near = "you weren't fighting: no credit", inside = "in a battleground or dungeon, no name" }
+    for i, k in ipairs(ns.char.killLog or {}) do
+      if i <= 8 then ns.Print("Honorable kill, " .. ns.Ago(k.at) .. ": " .. (k.name and (k.name .. ", ") or "") .. (HOW[k.how] or k.how) .. ".") end
+    end
     for _, k in ipairs(ns.char.lastKills or {}) do
       ns.Print(k.name .. (k.level and (" (level " .. k.level .. ")") or "") .. (k.honorable and ", honorable" or "") ..
         (k.mine and ", by your hand" or "") .. ", " .. ns.Ago(k.at))

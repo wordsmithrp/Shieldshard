@@ -67,7 +67,7 @@ function T.CallHunt(foe)
   ns.Data.Chronicle("hunt", me() .. " called the Hunt on " .. foe .. ".")
   return true
 end
-ns.On("KILL", function(foe, honorable, mine)
+local function quarry(foe, honorable, mine)
   if not (mine or (honorable and ns.War.Fought(foe))) then return end
   local d = T.HuntFor(foe)
   if not d then return end
@@ -77,7 +77,9 @@ ns.On("KILL", function(foe, honorable, mine)
   ns.char.hunted[k] = true
   ns.Announce("The quarry falls: " .. foe .. ".", 1, 0.85, 0.45, "horn")
   ns.Data.Chronicle("hunt", me() .. " brought down " .. foe .. " in the Hunt that " .. ns.Name(d.who) .. " called.")
-end)
+end
+ns.On("KILL", quarry)
+ns.On("KILL_CLAIMED", function(foe) quarry(foe, true, true) end)
 
 -- Feasts still to be credited, that no one has endowed.
 function T.Feasts()

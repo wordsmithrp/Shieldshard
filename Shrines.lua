@@ -274,6 +274,7 @@ function Shrines.Cleansed(key, r)
     ns.Data.Chronicle("shrine", me .. " and " .. tostring(r.partner) .. " cleansed " .. def.name .. ", and lit it again.")
   end
   ns.Announce(def.name .. " is cleansed, and lit.", 1, 0.9, 0.55, "holy")
+  ns.Fellowship.EarnMark(key, true)
   ns.Fire("DATA_CHANGED", "rite")
 end
 

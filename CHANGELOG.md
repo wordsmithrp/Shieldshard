@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.23.1
+
+- **Pilgrim's marks are earned by prayer.** Finish the Oath, the Lighting or the Cleansing at any shrine that is active and lit. Standing there no longer counts. Each shrine gives its mark once, and any six complete the pilgrimage. Marks already earned still count.
+- A lit shrine offers **Pray here**, and says whether you have its mark.
+- **Kills no longer go missing.** An honorable kill was dropped when the shard couldn't tell who fell, when it saw the foe fall before the honor came, or when it came within ten seconds of another. If you were fighting the Horde, a kill with no name now counts for the zones, the road, a shrine held, First Blood and seeking the Grail. Blood Debts, declarations, Worthy Foes and Anathemas still need the name.
+- The shard looks harder for the name: your group's targets and the nameplates, not only your own target. It no longer names a target who is still standing.
+- `/shard kills` says what became of each of your last honorable kills.
+- The Deserter check no longer faults in a fight.
+
 ## 0.23.0
 
 **Rites**

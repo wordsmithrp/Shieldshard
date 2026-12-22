@@ -247,7 +247,7 @@ local function finish()
   lastDone = { id = r.id, n = #r.steps }
   close()
   if r.done then ns.Try("rite: " .. r.kind, r.done, r) end
-  ns.Fire("PRAYED", r.title)
+  ns.Fire("PRAYED", r.title, r.kind, r.shrine)
 end
 
 local function advance()

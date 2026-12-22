@@ -136,8 +136,8 @@ ns.On("SLAIN", function(foe, o)
   if o.grail then each("loss", "It was there when the Grail was lost.") end
 end)
 -- kills are counted, not told one by one: a line when it passes on, or each week
-ns.On("HONORABLE_KILL", function(foe)
-  if not ns.char or not ns.War.InWorld() or not ns.War.Fought(foe) then return end
+local function victory()
+  if not ns.char then return end
   local list = Relics.Borne(me())
   if #list == 0 then return end
   ns.char.relicKills = ns.char.relicKills or {}
@@ -146,7 +146,9 @@ ns.On("HONORABLE_KILL", function(foe)
     c.n = c.n + 1
     ns.char.relicKills[r.key] = c
   end
-end)
+end
+ns.On("HONORABLE_KILL", function(foe) if ns.War.InWorld() and ns.War.Fought(foe) then victory() end end)
+ns.On("UNNAMED_KILL", victory)
 function Relics.Flush(onlyOld)
   if not ns.char or not ns.char.relicKills or not ns.Data.Ready() then return end
   for key, c in pairs(ns.char.relicKills) do
