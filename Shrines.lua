@@ -1,13 +1,10 @@
 -- Shieldshard: the wayshrines of Mara's road (Rule, Section VII).
 --   * An officer places each shrine by standing on the spot; the High Clerist chooses which are
 --     active this season.
---   * A member keeps a vigil by staying at an active shrine for R.VIGIL_MINUTES. Any member not under
---     penance lights the shrine with it; its light fades over R.LIGHT_DAYS.
---   * A kept vigil lights nothing on its own: the member must then speak the Oath at the shrine,
---     line by line, within R.OATH_MINUTES. Only at "May it be so" does the shrine light (or reconsecrate).
---   * A member slain by the Horde at a shrine desecrates it. It stays dark until reconsecrated: by a
---     vigil there, or an officer's rite. Either way it is an offering of R.CONSECRATE_GRACE Grace.
---     (A reconsecration is a light marked `reconsecrated`; older shards wait for an officer's rite.)
+--   * A member lights an active shrine with the Rite of Lighting: the shrine's verses, then the Oath, line by
+--     line (Rites.lua). Its light fades over R.LIGHT_DAYS.
+--   * A member slain by the Horde at a shrine desecrates it. It stays dark until two members
+--     speak the Rite of Cleansing there, an offering of R.CLEANSE_GRACE Grace from each.
 local ADDON, ns = ...
 
 local Shrines = {}
@@ -135,6 +132,7 @@ end
 ----------------------------------------------------------------------
 function Shrines.PlaceHere(key)
   if not ns.IAmOfficer() then return false, "Only officers place shrines." end
+  if not R.SHRINE[key] or R.SHRINE[key].gone then return false, "That shrine was taken down." end
   local pos = Shrines.Pos()
   if not pos then return false, "The game won't give your position here." end
   local old = ns.Data.Get("shrines", key)
@@ -180,7 +178,7 @@ end
 function Shrines.Remove(key)
   if not ns.IsHighClerist(ns.PlayerName()) then return false, "Only the High Clerist removes shrines." end
   local def = R.SHRINE[key]
-  if not def then return false, "No such shrine." end
+  if not def or def.gone then return false, "No such shrine." end
   local d = ns.Data.Get("shrines", key)
   local ok
   if d and d.custom then
@@ -216,212 +214,147 @@ function Shrines.SetActive(key, on)
   return ns.Data.Put("shrines", key, c)
 end
 
--- Can I make the offering that reconsecrates a shrine? true, or false and why not.
-function Shrines.CanConsecrate()
-  local me = ns.PlayerName()
-  if ns.Vows.IsPenitent(me) then return false, "A Penitent can't make the offering. Seek absolution first." end
-  local g = ns.Grace.Compute(me)
-  if g.total < R.CONSECRATE_GRACE then
-    return false, "Reconsecrating is an offering of " .. R.CONSECRATE_GRACE .. " Grace; you have " .. g.total .. "."
-  end
-  if g.floor and g.total - R.CONSECRATE_GRACE < g.floor then
-    return false, "The offering is " .. R.CONSECRATE_GRACE .. " Grace, and would take you below your floor of " .. g.floor .. "."
-  end
-  return true
-end
-
-local function offer(key)
-  ns.Data.Put("grace", ns.NewId(), { who = ns.PlayerName(), src = "consecrate", at = ns.Now(), ref = key, note = R.SHRINE[key].name })
-  ns.Data.Put("lights", ns.NewId(), { shrine = key, who = ns.PlayerName(), at = ns.Now(), reconsecrated = true })
-end
-
-function Shrines.Reconsecrate(key)
-  if not ns.IAmOfficer() then return false end
-  if not Shrines.State(key).desecrated then return false end
-  local can, why = Shrines.CanConsecrate()
-  if not can then ns.Print(why); return false end
-  offer(key)
-  ns.Announce(R.SHRINE[key].name .. " is reconsecrated, and lit.", 1, 0.9, 0.55, "holy")
-  local keys = {}
-  for k, dd in ns.Data.Each("desecrations") do if dd.shrine == key then keys[#keys + 1] = k end end
-  for _, k in ipairs(keys) do ns.Data.Delete("desecrations", k) end
-  if #keys > 0 then ns.Data.Chronicle("shrine", R.SHRINE[key].name .. " was reconsecrated by " .. ns.PlayerName() .. ".") end
-  return #keys > 0
-end
+-- Can I give my half of the offering that cleanses a shrine? true, or false and why not.
+function Shrines.CanCleanse() return ns.Grace.CanSpend(ns.PlayerName(), R.CLEANSE_GRACE) end
 
 ----------------------------------------------------------------------
--- Vigils
+-- Rites at a shrine (Rites.lua speaks them; here is what they do)
 ----------------------------------------------------------------------
-Shrines.vigil = nil -- { key, started, warned }
-
-function Shrines.StartVigil()
-  if Shrines.vigil then return false, "You already keep a vigil." end
+-- Begin the rite this shrine needs: the Lighting, or the Cleansing if it is desecrated.
+function Shrines.Begin()
   local key = Shrines.Here()
-  if key and Shrines.OathPending(key) then
-    ns.Prayer.Open(R.SHRINE[key].name, "Your vigil is kept. Speak the Oath here to 'May it be so', and the shrine is lit.")
-    return true
-  end
   if not key then return false, "You must stand at a placed wayshrine (within " .. R.SHRINE_RADIUS .. " yards)." end
+  return ns.Rites.Light(key)
+end
+
+-- The last cry of the Rite of Lighting.
+function Shrines.Lit(key)
+  local me, def = ns.PlayerName(), R.SHRINE[key]
   local st = Shrines.State(key)
-  if not st.active then return false, st.def.name .. " is not among this season's shrines." end
-  local me = ns.PlayerName()
-  local consecrate = false
+  ns.Grace.Earn("vigilkept", key, def.name)
   if st.desecrated then
-    local can, why = Shrines.CanConsecrate()
-    if not can then return false, st.def.name .. " is desecrated. " .. why end
-    consecrate = true
-  end
-  local minutes = R.VIGIL_MINUTES
-  local rel = ns.War and ns.War.Relic and ns.War.Relic()
-  local bearer = rel and rel.state == "borne" and ns.SameName(rel.bearer or "", me)
-  if bearer and not consecrate then minutes = R.VIGIL_MINUTES * R.RELIC_VIGIL_FACTOR end
-  Shrines.vigil = { key = key, started = ns.Now(), marks = 0, consecrate = consecrate, minutes = minutes }
-  local what
-  if consecrate then
-    what = " Your vigil will reconsecrate it, an offering of " .. R.CONSECRATE_GRACE .. " Grace when it is kept."
-  elseif ns.War and ns.War.RelicLost and ns.War.RelicLost() then
-    what = " |cffd09050The Grail is in Horde hands: your vigil earns Grace, but no shrine lights until it's home.|r"
+    ns.Announce(def.name .. " was desecrated while you prayed. It must be cleansed.", 0.95, 0.6, 0.4, "warn")
+  elseif ns.War.RelicLost() then
+    ns.Announce("The rite is kept, but no shrine lights while the Grail is in Horde hands.", 0.95, 0.6, 0.4, "warn")
+    ns.Data.Chronicle("shrine", me .. " kept the rite at " .. def.name .. " in the dark.")
   elseif ns.Vows.IsPenitent(me) then
-    what = " |cffd09050You are under penance: your vigil earns Grace, but it won't light the shrine.|r"
+    ns.Announce("The rite is kept. A Penitent's rite doesn't light the shrine.", 0.95, 0.85, 0.5, "chime")
+    ns.Data.Chronicle("shrine", me .. " kept the rite at " .. def.name .. ".")
   else
-    what = " Your vigil will light it." .. (bearer and " You bear the Grail: the vigil is half as long." or "")
+    local first = def.custom and true or false
+    for _, l in ns.Data.Each("lights") do if l.shrine == key then first = false; break end end
+    ns.Data.Put("lights", ns.NewId(), { shrine = key, who = me, at = ns.Now() })
+    ns.Announce(def.name .. " is lit.", 1, 0.9, 0.55, "holy")
+    ns.Data.Chronicle("shrine", me .. " spoke the Oath and lit " .. def.name .. ".")
+    ns.Fire("DEED", "lit", key)
+    if first then ns.Fire("LAUREL", "firstlight") end
   end
-  ns.Announce("You kneel at " .. st.def.name .. ". Keep vigil for " .. math.ceil(minutes) .. " minutes; do not leave the shrine.", 0.95, 0.85, 0.5, "chime")
-  ns.Print(st.def.name .. ":" .. what)
-  return true
+  ns.Fire("DATA_CHANGED", "rite")
 end
 
-function Shrines.StopVigil(reason)
-  local v = Shrines.vigil
-  if not v then return end
-  Shrines.vigil = nil
-  ns.Announce("Your vigil at " .. R.SHRINE[v.key].name .. " is broken" .. (reason and (": " .. reason) or "") .. ".", 1, 0.6, 0.3, "warn")
-  ns.Fire("DATA_CHANGED", "vigil")
+-- The last cry of the Rite of Cleansing. Each shard gives its own half; the leader's lights the shrine.
+function Shrines.Cleansed(key, r)
+  local me, def = ns.PlayerName(), R.SHRINE[key]
+  -- the leader's light may already have reached the second: they still give their half
+  local st = Shrines.State(key)
+  local byThem = false
+  for _, l in ns.Data.Each("lights") do
+    if l.shrine == key and l.reconsecrated and ns.SameName(l.who, r.partner or "") and ns.Now() - (l.at or 0) < 300 then byThem = true end
+  end
+  if not st.desecrated and not (r.role == "S" and byThem) then
+    ns.Announce(def.name .. " was already cleansed.", 0.95, 0.85, 0.5, "chime")
+    return
+  end
+  local ok, why = ns.Grace.Spend("cleansed", key, def.name)
+  if not ok then ns.Print(why) end
+  ns.Grace.Earn("vigilkept", key, def.name)
+  ns.Fire("DEED", "restored", key)
+  if r.role == "L" then
+    ns.Data.Put("lights", ns.NewId(), { shrine = key, who = me, second = r.partner, at = ns.Now(), reconsecrated = true })
+    ns.Data.Chronicle("shrine", me .. " and " .. tostring(r.partner) .. " cleansed " .. def.name .. ", and lit it again.")
+  end
+  ns.Announce(def.name .. " is cleansed, and lit.", 1, 0.9, 0.55, "holy")
+  ns.Fire("DATA_CHANGED", "rite")
 end
 
--- What a kept vigil and a spoken Oath do together: light the shrine, or reconsecrate it.
-local function lightShrine(o)
-  local me = ns.PlayerName()
-  local def = R.SHRINE[o.key]
-  if o.consecrate then
-    local can, why = Shrines.CanConsecrate()
-    if Shrines.State(o.key).desecrated and can then
-      offer(o.key)
-      ns.Announce("The Oath is spoken. " .. def.name .. " is reconsecrated, and lit.", 1, 0.9, 0.55, "holy")
-      ns.Data.Chronicle("shrine", me .. " kept vigil, swore the Oath, made the offering and reconsecrated " .. def.name .. ".")
-    elseif not Shrines.State(o.key).desecrated then
-      ns.Announce("The Oath is spoken. " .. def.name .. " was already reconsecrated.", 0.95, 0.85, 0.5, "chime")
-    else
-      ns.Announce("The Oath is spoken, but " .. def.name .. " stays desecrated. " .. (why or ""), 0.95, 0.6, 0.4, "warn")
+----------------------------------------------------------------------
+-- The shrine's lore, its verses and the intentions set there
+----------------------------------------------------------------------
+function Shrines.Lore(key) local d = ns.Data.Get("shrines", key); return d and type(d.lore) == "string" and d.lore or "" end
+
+local function rewrite(key, changes)
+  local d = ns.Data.Get("shrines", key)
+  local c = {}
+  for k, v in pairs(d or {}) do c[k] = v end
+  for k, v in pairs(changes) do c[k] = v end
+  return ns.Data.Put("shrines", key, c)
+end
+function Shrines.SetLore(key, text)
+  if not ns.IsHighClerist(ns.PlayerName()) then return false, "The High Clerist writes the shrines' lore." end
+  return rewrite(key, { lore = ns.Clean(text or "", 1200) })
+end
+-- Three lines, one verse each, under 190 letters. Empty text brings back the first verses.
+function Shrines.SetVerses(key, text)
+  if not ns.IsHighClerist(ns.PlayerName()) then return false, "The High Clerist writes the shrines' verses." end
+  local v = {}
+  for line in tostring(text or ""):gmatch("[^\n]+") do
+    line = ns.Trim(line)
+    if line ~= "" then
+      if #line > 190 then return false, "Verse " .. (#v + 1) .. " is " .. #line .. " letters. Keep each under 190, so it fits one /say." end
+      v[#v + 1] = ns.Clean(line)
     end
-  elseif ns.War and ns.War.RelicLost and ns.War.RelicLost() then
-    ns.Announce("The Oath is spoken, but no shrine lights while the Grail is in Horde hands.", 0.95, 0.6, 0.4, "warn")
-  elseif ns.Vows.IsPenitent(me) then
-    ns.Announce("The Oath is spoken. A Penitent's Oath doesn't light the shrine.", 0.95, 0.85, 0.5, "chime")
-  else
-    ns.Data.Put("lights", ns.NewId(), { shrine = o.key, who = me, at = ns.Now() })
-    ns.Announce("The Oath is spoken. " .. def.name .. " is lit.", 1, 0.9, 0.55, "holy")
-    ns.Data.Chronicle("shrine", me .. " kept vigil, swore the Oath and lit " .. def.name .. ".")
   end
+  if #v ~= 0 and #v ~= 3 then return false, "Write three verses, one to a line (you wrote " .. #v .. ")." end
+  return rewrite(key, { verses = v })
 end
 
--- After a kept vigil: the Oath still owed at that shrine. { key, consecrate, at }
-Shrines.oath = nil
-
-function Shrines.OathPending(key)
-  local o = Shrines.oath
-  if not o then return false end
-  if ns.Now() - o.at > R.OATH_MINUTES * 60 then Shrines.oath = nil; return false end
-  return key == nil or o.key == key
+function Shrines.Intentions(key)
+  local out, t = {}, ns.Now()
+  for _, d in ns.Data.Each("intentions") do
+    if d.shrine == key and t - (d.at or 0) < R.INTENTION_DAYS * 86400 then out[#out + 1] = d end
+  end
+  table.sort(out, function(a, b) return a.at > b.at end)
+  return out
 end
 
-local function completeVigil(v)
-  Shrines.vigil = nil
-  local me = ns.PlayerName()
-  local def = R.SHRINE[v.key]
-  ns.Grace.Earn("vigilkept", v.key, def.name)
-  if not v.consecrate and ns.War and ns.War.RelicLost and ns.War.RelicLost() then
-    ns.Announce("Your vigil is kept, but no shrine lights while the Grail is in Horde hands.", 0.95, 0.6, 0.4, "warn")
-    ns.Data.Chronicle("shrine", me .. " kept vigil at " .. def.name .. " in the dark.")
-  elseif not v.consecrate and ns.Vows.IsPenitent(me) then
-    ns.Announce("Your vigil is kept. A Penitent's vigil doesn't light the shrine.", 0.95, 0.85, 0.5, "chime")
-    ns.Data.Chronicle("shrine", me .. " kept vigil at " .. def.name .. ".")
-  else
-    Shrines.oath = { key = v.key, consecrate = v.consecrate, at = ns.Now() }
-    local what = v.consecrate and "reconsecrated" or "lit"
-    ns.Announce("Your vigil is kept. Speak the Oath at " .. def.name .. " and it is " .. what .. ".", 1, 0.9, 0.55, "chime")
-    ns.Print("Speak the Oath to 'May it be so' within " .. R.OATH_MINUTES .. " minutes, without leaving the shrine. "
-      .. "Closed the window? /shard vigil here opens it again.")
-    ns.Prayer.Open(def.name, "Your vigil is kept. Speak the Oath here to 'May it be so', and " .. def.name .. " is " .. what .. ".")
-  end
-end
-
--- "May it be so": if the Oath was owed here, the shrine lights.
-ns.On("PRAYED", function()
-  local o = Shrines.oath
-  if not o or not Shrines.OathPending() then
-    return
-  end
-  local d = ns.Data.Get("shrines", o.key)
-  local dist = d and Shrines.Distance(Shrines.Pos(), d.pos)
-  if not dist or dist > R.SHRINE_RADIUS + 5 then
-    ns.Print("You spoke the Oath away from " .. R.SHRINE[o.key].name .. ". Return there and speak it again.")
-    return
-  end
-  Shrines.oath = nil
-  lightShrine(o)
-  ns.Fire("DATA_CHANGED", "vigil")
-end)
-
-function Shrines.TickVigil()
-  local v = Shrines.vigil
-  if not v then return end
-  if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return Shrines.StopVigil("you fell") end
-  local d = ns.Data.Get("shrines", v.key)
-  local dist = d and Shrines.Distance(Shrines.Pos(), d.pos)
-  if not dist or dist > R.SHRINE_RADIUS + 5 then return Shrines.StopVigil("you left the shrine") end
-  local elapsed = ns.Now() - v.started
-  if elapsed >= (v.minutes or R.VIGIL_MINUTES) * 60 then return completeVigil(v) end
-  local mark = math.floor(elapsed / 600)
-  if mark > v.marks then
-    v.marks = mark
-    ns.Print("Vigil: " .. math.ceil(((v.minutes or R.VIGIL_MINUTES) * 60 - elapsed) / 60) .. " minutes remain.")
-  end
-end
-
-function Shrines.VigilLeft()
-  local v = Shrines.vigil
-  if not v then return nil end
-  return math.max(0, (v.minutes or R.VIGIL_MINUTES) * 60 - (ns.Now() - v.started))
+-- The first time I come near an active shrine each day, it speaks (never in a fight).
+function Shrines.Greet()
+  if not ns.Data.Ready() or not ns.char or (InCombatLockdown and InCombatLockdown()) or ns.Rites.Active() then return end
+  if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return end
+  local key = Shrines.Here()
+  if not key then return end
+  local st = Shrines.State(key)
+  if not st.active then return end
+  ns.char.greeted = ns.char.greeted or {}
+  local today = date("%Y-%m-%d", ns.Now())
+  if ns.char.greeted[key] == today then return end
+  if ns.UI and ns.UI.DialogOpen and ns.UI.DialogOpen() then return end -- something is being asked: wait
+  ns.char.greeted[key] = today
+  if ns.UI and ns.UI.ShrineLore then ns.UI.ShrineLore(key) end
 end
 
 ----------------------------------------------------------------------
 -- Desecration: called by War when a Horde player slays me
 ----------------------------------------------------------------------
 function Shrines.OnSlain(slayer)
-  if Shrines.vigil then Shrines.StopVigil("you were slain") end
-  if Shrines.oath then
-    Shrines.oath = nil
-    ns.Print("You fell before the Oath was spoken. The shrine is not lit; keep vigil again.")
-  end
   local key = Shrines.Here()
   if not key then return end
   local st = Shrines.State(key)
   if not st.active or st.desecrated then return end
   local me = ns.PlayerName()
   ns.Data.Put("desecrations", ns.NewId(), { shrine = key, victim = me, slayer = slayer, at = ns.Now() })
-  ns.Announce(st.def.name .. " is desecrated! It stays dark until reconsecrated.", 1, 0.3, 0.2, "bell")
+  ns.Announce(st.def.name .. " is desecrated! It takes two to cleanse it.", 1, 0.3, 0.2, "bell")
   ns.Data.Chronicle("shrine", (slayer or "The Horde") .. " slew " .. me .. " at " .. st.def.name .. " and desecrated it.")
 end
 
 ns.On("DATA_READY", function()
-  if C_Timer then C_Timer.NewTicker(5, Shrines.TickVigil) end
+  if C_Timer then C_Timer.NewTicker(5, function() ns.Try("Shrines.Greet", Shrines.Greet) end) end
 end)
 
 ns.On("ROW_ARRIVED", function(coll, key)
   if coll == "desecrations" then
     local d = ns.Data.Get("desecrations", key)
-    if d and ns.Now() - (d.at or 0) < 300 then
+    if d and R.SHRINE[d.shrine] and ns.Now() - (d.at or 0) < 300 then
       ns.Announce(R.SHRINE[d.shrine].name .. " is desecrated! " .. ns.Name(d.victim) .. " fell there.", 1, 0.35, 0.25, "bell")
     end
   end

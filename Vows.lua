@@ -18,10 +18,8 @@ local R = ns.Rules
 -- Every vow of a member, newest first: { key, d, ruling }.
 function Vows.Of(name)
   local out = {}
-  for key, d in ns.Data.Each("vows") do
-    if ns.SameName(d.owner, name) then
-      out[#out + 1] = { key = key, d = d, ruling = ns.Data.Get("rulings", key) }
-    end
+  for _, row in ipairs(ns.Data.OfMember("vows", "owner", name)) do
+    out[#out + 1] = { key = row[1], d = row[2], ruling = ns.Data.Get("rulings", row[1]) }
   end
   table.sort(out, function(a, b) return (a.d.from or 0) > (b.d.from or 0) end)
   return out
@@ -85,6 +83,7 @@ local function update(key, changes)
   if not d then return false end
   local c = copy(d)
   for k, v in pairs(changes) do c[k] = v end
+  if c.sealed then c.account = nil end
   return ns.Data.Put("vows", key, c)
 end
 
@@ -110,6 +109,7 @@ function Vows.Breach(key, evidence, doubtful)
   if not d or d.state ~= "held" then return false end
   local def = R.VOW[d.vow]
   update(key, { state = doubtful and "doubt" or "broken", at = ns.Now(), evidence = ns.Clean(evidence, 200) })
+  if not doubtful then ns.Fire("DEED", "broke:" .. d.vow, key) end
   if doubtful then
     ns.Announce("Your Shieldshard flickers: the Vow of " .. def.name .. " is brought before the Inquisitor.", 1, 0.75, 0.3, "warn")
     ns.Print(evidence .. " Give your account in the Shieldshard (My Shard), or confess if you broke it.")
@@ -127,8 +127,12 @@ function Vows.Confess(key, words)
   local d = ns.Data.Get("vows", key)
   if not d or not ns.SameName(d.owner, ns.PlayerName()) then return false end
   if d.state ~= "held" and d.state ~= "doubt" then return false end
-  local ok = update(key, { state = "broken", confessed = true, at = ns.Now(), account = ns.Clean(words or "", 200),
+  -- under the seal: the words go to the Confessor alone, and the record holds only that a confession was made
+  words = ns.Clean(words or "", 200)
+  local ok = update(key, { state = "broken", confessed = true, at = ns.Now(), sealed = words ~= "" or nil,
     evidence = d.evidence or "Confessed." })
+  if ok and words ~= "" and ns.Seal then ns.Seal.Send(key, words) end
+  if ok then ns.Fire("DEED", "broke:" .. d.vow, key) end
   Vows.ArmWatchers()
   return ok
 end
@@ -157,6 +161,7 @@ function Vows.CheckKept()
     update(key, { state = "kept", at = d.till })
     local def = R.VOW[d.vow]
     ns.Announce("The Vow of " .. def.name .. " is kept. Your Shieldshard glows warm.", 0.95, 0.85, 0.45, "holy")
+    if not d.implicit then ns.Fire("DEED", "vowdays", key, nil, d.days or 0); ns.Fire("VOW_KEPT", d) end
     ns.Data.Chronicle("vow", me .. " kept the Vow of " .. def.name .. " for " .. (d.days or 0) .. " days.")
   end
   if #kept > 0 then Vows.ArmWatchers() end

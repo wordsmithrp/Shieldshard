@@ -8,9 +8,11 @@ ns.Data = Data
 
 Data.COLLECTIONS = { "offices", "rites", "vows", "rulings", "grace", "anathema", "debts", "book",
   "shrines", "lights", "desecrations", "worthy", "relic", "calls", "answers", "deeds",
-  "profiles", "bonds", "epithets", "marks", "sessions", "responses", "penitents", "floors", "declarations", "grailquest", "chapters" }
+  "profiles", "bonds", "epithets", "marks", "sessions", "responses", "penitents", "floors", "declarations", "grailquest", "chapters",
+  "debtends", "tally", "falls", "regard", "honors", "laurels", "styles", "foetitles", "leaves", "intentions", "hunts", "goals", "gifts",
+  "verses", "questions", "liturgies", "relics", "relichist", "signs" }
 -- Rows that change hands: anyone the rules allow may write them, whoever wrote them last.
-Data.SHARED = { relic = true }
+Data.SHARED = { relic = true, honors = true, relics = true }
 Data.VALID = {}
 for _, c in ipairs(Data.COLLECTIONS) do Data.VALID[c] = true end
 
@@ -63,6 +65,32 @@ function Data.Each(coll)
   end
 end
 
+-- A collection's live rows by the member they are about, so one member's record doesn't mean reading everyone's.
+-- `field` names the member. Returns { { key, d, rec } } for this member, in no order.
+local byName = {}
+ns.On("DATA_CHANGED", function(coll) if coll == nil then byName = {} else byName[coll] = nil end end)
+function Data.OfMember(coll, field, name)
+  local ix = byName[coll]
+  if not ix or ix.store ~= store then
+    ix = { store = store, of = {}, loose = {} }
+    for key, d, rec in Data.Each(coll) do
+      local k = ns.NameKey(d[field])
+      local row = { key, d, rec }
+      -- a name with no surname may stand for several: those are always looked at
+      if k:find(" ", 1, true) then ix.of[k] = ix.of[k] or {}; table.insert(ix.of[k], row) else ix.loose[#ix.loose + 1] = row end
+    end
+    byName[coll] = ix
+  end
+  local k, out = ns.NameKey(name), {}
+  if not k:find(" ", 1, true) then
+    for _, rows in pairs(ix.of) do for _, r in ipairs(rows) do if ns.SameName(r[2][field], name) then out[#out + 1] = r end end end
+  else
+    for _, r in ipairs(ix.of[k] or {}) do out[#out + 1] = r end
+  end
+  for _, r in ipairs(ix.loose) do if ns.SameName(r[2][field], name) then out[#out + 1] = r end end
+  return out
+end
+
 ----------------------------------------------------------------------
 -- Who may write what. `b` is the author, checked against this client's guild roster.
 ----------------------------------------------------------------------
@@ -72,6 +100,11 @@ local function grace(b, d)
   end
   local src = ns.Rules.SOURCES[d.src or ""]
   if not src or type(d.who) ~= "string" then return false end
+  if src.var then
+    -- the row carries its own amount: whole, on the right side of nothing, and no more than the most
+    local n = type(d.pts) == "number" and d.pts * src.var or 0
+    if n ~= math.floor(n) or n < 1 or n > src.most then return false end
+  end
   if src.by == "self" then return ns.SameName(b, d.who) end
   if src.by == "officer" then return ns.IsOfficer(b) or Data.PreceptorCredits(b, d) end
   if src.by == "peer" then return not ns.SameName(b, d.who) and ns.IsGuildmate(b) end
@@ -82,7 +115,50 @@ local function grace(b, d)
   return false
 end
 
+local function mine(b, d) return ns.SameName(b, d.who) end
+local function str(v, most) return type(v) == "string" and v ~= "" and #v <= most end
 local ALLOWED = {
+  -- how a Blood Debt ended: settled by whoever did it, released by the Confessor, struck by the Inquisitor
+  debtends = function(b, d)
+    if not ns.SameName(b, d.by) or type(d.at) ~= "number" then return false end
+    if d.how == "settled" then return ns.IsGuildmate(b) end
+    if d.how == "released" then return ns.IsConfessor(b) or ns.IsHighClerist(b) end
+    if d.how == "struck" then return Data.HoldsOffice(b, "chaplain") or ns.IsHighClerist(b) end
+    return false
+  end,
+  tally = function(b, d, have, key) return mine(b, d) and type(key) == "string" and key:find(ns.NameKey(b) .. "#", 1, true) == 1 end,
+  falls = function(b, d) return mine(b, d) and str(d.foe, 80) and type(d.at) == "number" end,
+  regard = function(b, d) return mine(b, d) and str(d.foe, 80) and (d.kind == "bow" or d.kind == "spared") end,
+  honors = function(b, d, have, key) return mine(b, d) and ns.Rules.HONOR[key or ""] ~= nil end,
+  laurels = function(b, d, have, key) return mine(b, d) and ns.Rules.LAUREL[d.key or ""] ~= nil and key == ns.NameKey(b) .. "#" .. d.key end,
+  styles = function(b, d, have, key) return mine(b, d) and key == ns.NameKey(b) end,
+  foetitles = function(b, d) return ns.IsOfficer(b) and str(d.foe, 80) end,
+  -- a pilgrimage: the member's own, or entered by an officer. Never longer than the Rule allows.
+  leaves = function(b, d)
+    return type(d.who) == "string" and (mine(b, d) or ns.IsOfficer(b)) and type(d.from) == "number" and type(d.till) == "number"
+      and d.till > d.from and d.till - d.from <= ns.Rules.LEAVE_DAYS * 86400
+  end,
+  intentions = function(b, d) return mine(b, d) and str(d.text, 120) end,
+  hunts = function(b, d) return mine(b, d) and str(d.foe, 80) and type(d.till) == "number" and type(d.at) == "number"
+    and d.till - d.at <= ns.Rules.HUNT_HOURS * 3600 end,
+  goals = function(b, d) return ns.IsHighClerist(b) and str(d.name, 80) and type(d.need) == "number" end,
+  gifts = function(b, d) return mine(b, d) and type(d.n) == "number" and d.n >= 1 and d.n <= ns.Rules.SOURCES.chest.most and d.n == math.floor(d.n) end,
+  verses = function(b, d) return mine(b, d) and str(d.text, 190) end,
+  questions = function(b, d) return mine(b, d) and str(d.text, 180) end,
+  liturgies = function(b, d) return ns.IsHighClerist(b) and str(d.name, 60) and type(d.lines) == "table" end,
+  -- a relic is made by an officer, or left to the Order by a member (offered, until an officer takes it in).
+  -- Its bearer may hand it on: the row then names them as `from`.
+  relics = function(b, d, have)
+    if not str(d.name, 60) then return false end
+    if ns.IsOfficer(b) then return true end
+    local h = have and have.d
+    if d.offered then return ns.SameName(b, d.by) and (h == nil or (h.offered == true and ns.SameName(h.by, b))) end
+    if not ns.SameName(b, d.from) then return false end
+    return h == nil or (not h.offered and ns.SameName(h.bearer, b) and h.name == d.name and h.by == d.by)
+  end,
+  relichist = function(b, d) return type(d.relic) == "string" and mine(b, d) and str(d.text, 220) end,
+  signs = function(b, d) return mine(b, d) and str(d.text, 120) and type(d.at) == "number" and type(d.till) == "number"
+    and d.till - d.at <= ns.Rules.SIGN_DAYS_LONG * 86400 end,
   offices  = function(b) return ns.IsHighClerist(b) end,
   rites    = function(b) return ns.IsOfficer(b) end,
   vows     = function(b, d) return ns.SameName(b, d.owner) end,
@@ -142,6 +218,7 @@ local ALLOWED = {
   bonds    = function(b, d)
     if d.kind == "sponsor" then return ns.SameName(b, d.by) or ns.IsOfficer(b) end
     if d.kind == "sibling" then return ns.SameName(b, d.who) end
+    if d.kind == "squire" then return ns.SameName(b, d.by) or ns.IsOfficer(b) end -- a knight names their squire
     return false
   end,
   -- the Relic: officers and the Relic-Keeper give and take it; the bearer's shard marks it lost when
@@ -155,6 +232,50 @@ local ALLOWED = {
   end,
 }
 
+-- What every row of a collection must hold, whoever sends it: "s" text, "n" a number, "b" true. A name may be
+-- given twice for either. A row with the wrong shape is turned away, so it can't break a page.
+local SHAPE = {
+  vows = { owner = "s", vow = "s", at = "n", state = "s", from = "n", till = "n" }, rulings = {}, grace = { who = "s", src = "s", at = "n" },
+  anathema = { at = "n" }, debts = { victim = "s", slayer = "s", at = "n" }, book = { text = "s", at = "n" }, shrines = {},
+  lights = { shrine = "s", who = "s", at = "n" }, desecrations = { shrine = "s", at = "n" }, worthy = { name = "s" }, relic = { state = "s" },
+  calls = { kind = "s", at = "n", by = "s" }, answers = { call = "s", who = "s" }, deeds = { who = "s", at = "n" }, profiles = { who = "s" },
+  bonds = { kind = "s" }, epithets = { who = "s", text = "s" }, marks = { who = "s", shrine = "s", at = "n" },
+  sessions = { kind = "s", by = "s", at = "n", text = "s" }, responses = { session = "s", who = "s" }, declarations = { shrine = "s" },
+  debtends = { how = "s", by = "s", at = "n" }, tally = { who = "s" }, falls = { who = "s", foe = "s", at = "n", zone = "s" },
+  regard = { who = "s", foe = "s", at = "n" }, honors = { who = "s", at = "n" }, laurels = { who = "s", key = "s", at = "n" }, styles = { who = "s" },
+  leaves = { who = "s", from = "n", till = "n", by = "s" }, intentions = { shrine = "s", at = "n" }, hunts = { foe = "s", at = "n", till = "n" },
+  goals = { name = "s", need = "n", at = "n" }, gifts = { who = "s", goal = "s", n = "n" }, verses = { shrine = "s", text = "s", at = "n" },
+  questions = { text = "s", at = "n" }, relics = { name = "s", by = "s" }, relichist = { relic = "s", text = "s", at = "n" },
+  signs = { text = "s", at = "n", till = "n", pos = "t" },
+}
+-- Fields that may be left out, but not be something else.
+local SOMETIMES = { zone = "s", sub = "s", guild = "s", note = "s", reason = "s", evidence = "s", account = "s", penance = "s", text = "s",
+  at = "n", days = "n", level = "n", fell = "n", rank = "n", rankAt = "n", absolvedAt = "n", since = "n", bearer = "s", tale = "s", name = "s",
+  chapter = "s", slayer = "s", victim = "s", takenBy = "s", by = "s", ended = "n", closed = "n", month = "s", pts = "n", wk = "n", upto = "n", lore = "s",
+  verses = "t", lines = "t", past = "t", named = "t", present = "t", losses = "t", options = "t", witnesses = "t", pos = "t", wear = "s" }
+local TYPE = { s = "string", n = "number", b = "boolean", t = "table" }
+-- The game's own numbers only: no infinity, and nothing that isn't equal to itself.
+local function sane(v, deep)
+  if type(v) == "number" then return v == v and v < 1e15 and v > -1e15 end
+  if type(v) == "string" then return #v <= 2000 end
+  if type(v) == "table" then
+    if deep > 4 then return false end
+    for k, x in pairs(v) do if not sane(k, deep + 1) or not sane(x, deep + 1) then return false end end
+  end
+  return true
+end
+function Data.Shaped(coll, d)
+  if type(d) ~= "table" or not sane(d, 0) then return false end
+  local shape = SHAPE[coll] or {}
+  for f, t in pairs(shape) do if type(d[f]) ~= TYPE[t] then return false end end
+  for f, t in pairs(SOMETIMES) do if d[f] ~= nil and not shape[f] and type(d[f]) ~= TYPE[t] then return false end end
+  if coll == "vows" and not ns.Rules.VOW[d.vow] then return false end
+  for _, l in ipairs(coll == "liturgies" and d.lines or {}) do if type(l) ~= "table" or type(l[1]) ~= "string" then return false end end
+  for _, l in ipairs(type(d.verses) == "table" and d.verses or {}) do if type(l) ~= "string" then return false end end
+  for _, l in ipairs(type(d.past) == "table" and d.past or {}) do if type(l) ~= "table" or type(l.who) ~= "string" or type(l.at) ~= "number" then return false end end
+  return true
+end
+
 function Data.Allowed(coll, rec, have, key)
   local f = ALLOWED[coll]
   return f ~= nil and type(rec.b) == "string" and type(rec.d) == "table" and f(rec.b, rec.d, have, key) == true
@@ -163,7 +284,8 @@ end
 -- Take a row from a guildmate. Returns true if it changed anything, or false and a reason.
 function Data.Merge(coll, key, rec)
   if not store or not Data.VALID[coll] or type(key) ~= "string" or type(rec) ~= "table" then return false, "bad" end
-  if type(rec.t) ~= "number" then return false, "bad" end
+  if type(rec.t) ~= "number" or not sane(rec.t, 0) then return false, "bad" end
+  if not Data.Shaped(coll, rec.d) then return false, "shape" end
   local have = store[coll][key]
   if have and (have.t or 0) >= rec.t then return false, "old" end
   -- a row keeps its author: nobody may take over someone else's row
@@ -173,6 +295,7 @@ function Data.Merge(coll, key, rec)
   if Data.Aged(coll, rec.d) then return false, "aged" end
   if coll == "grace" and rec.d.src ~= "ledger" and Data.Folded(rec.d) then return false, "folded" end
   store[coll][key] = { t = rec.t, b = rec.b, d = rec.d, x = rec.x and true or nil }
+  byName[coll] = nil
   if coll == "grace" and rec.d.src == "ledger" and not rec.x then Data.FoldInto(rec.d) end
   return true
 end
@@ -200,6 +323,8 @@ end
 ----------------------------------------------------------------------
 function Data.Aged(coll, d)
   local days = ns.Rules.AGE_DAYS[coll]
+  -- my own old tallies wait for my shard to roll them up (Tally.lua)
+  if coll == "tally" and type(d) == "table" and ns.SameName(d.who, ns.PlayerName()) then return false end
   return days ~= nil and type(d) == "table" and type(d.at) == "number" and d.at < ns.Now() - days * 86400
 end
 
@@ -223,6 +348,7 @@ function Data.FoldInto(ledger)
     if type(rec.d) == "table" and rec.d.src ~= "ledger" and ledgerKeyFor(rec.d) == want then gone[#gone + 1] = k end
   end
   for _, k in ipairs(gone) do store.grace[k] = nil end
+  byName.grace = nil
   return #gone
 end
 

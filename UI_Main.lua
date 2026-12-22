@@ -48,16 +48,14 @@ local function buildMine(p)
   p.vows = UI.List(p, { { "Your vows (click one for its choices)", 520 } }, function(v) UI.VowChoices(v) end)
   p.vows:SetPoint("TOPLEFT", p.next, "BOTTOMLEFT", 0, -10)
   p.vows:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 34)
-  p.take = UI.Button(p, "Take a vow", 120, 24, function() UI.TakeVowDialog() end)
-  p.take:SetPoint("BOTTOMLEFT", 0, 2)
-  p.confess = UI.Button(p, "Confess", 90, 24, function() UI.ConfessDialog() end)
-  p.confess:SetPoint("LEFT", p.take, "RIGHT", 8, 0)
-  p.favor = UI.Button(p, "Token of Favor", 130, 24, function() UI.FavorDialog() end)
-  p.favor:SetPoint("LEFT", p.confess, "RIGHT", 8, 0)
-  p.bonds = UI.Button(p, "Bonds", 80, 24, function() UI.BondsDialog() end)
-  p.bonds:SetPoint("LEFT", p.favor, "RIGHT", 8, 0)
-  p.mine = UI.Button(p, "My record", 100, 24, function() UI.ServiceRecord(ns.PlayerName()) end)
-  p.mine:SetPoint("LEFT", p.bonds, "RIGHT", 8, 0)
+  local last
+  for _, d in ipairs({ { "Take a vow", 92, function() UI.TakeVowDialog() end }, { "Confess", 72, function() UI.ConfessDialog() end },
+    { "Token of Favor", 116, function() UI.FavorDialog() end }, { "Bonds", 64, function() UI.BondsDialog() end },
+    { "My record", 82, function() UI.ServiceRecord(ns.PlayerName()) end }, { "Pilgrimage", 88, function() UI.LeaveDialog() end } }) do
+    local b = UI.Button(p, d[1], d[2], 24, d[3])
+    if last then b:SetPoint("LEFT", last, "RIGHT", 7, 0) else b:SetPoint("BOTTOMLEFT", 0, 2) end
+    last = b
+  end
 end
 
 local function refreshMine(p)
@@ -84,8 +82,16 @@ local function refreshMine(p)
   local floor = ns.Grace.BelowRank(me, g)
   if floor then
     local cur = p.next:GetText() or ""
-    p.next:SetText("|cffd09050Your Grace has faded below what a " .. R.RankName(ns.RankKey(me)) .. " keeps (" .. g.total ..
-      " of " .. floor .. "). Grace fades unless it is kept up.|r" .. (cur ~= "" and ("\n\n" .. cur) or ""))
+    p.next:SetText("|cffd09050Your light wavers: " .. g.total .. " of the " .. floor .. " Grace a " .. R.RankName(ns.RankKey(me)) ..
+      " keeps. You hold your rank, but can't spend Grace, stand sponsor or bear the Grail until you climb back.|r" .. (cur ~= "" and ("\n\n" .. cur) or ""))
+  end
+  local leave = ns.Grace.OnLeave(me)
+  local days = not floor and not leave and ns.Keeping.DaysLeft(me, 63)
+  if leave or days then
+    local cur = p.next:GetText() or ""
+    p.next:SetText((leave and ("|cff9fc4e8On pilgrimage until " .. ns.FormatDate(leave.till) .. ". Your Grace doesn't fade.|r")
+      or ((days <= R.WARN_DAYS and "|cffd09050" or "|cff9a9a9a") .. "Were you to do nothing more, your light would waver in about " ..
+        (days < 14 and (days .. (days == 1 and " day" or " days")) or (math.floor(days / 7) .. " weeks")) .. ".|r")) .. (cur ~= "" and ("\n\n" .. cur) or ""))
   end
   local ns_ = ns.Grace.NextStanding(me, g)
   if ns_ then
@@ -112,12 +118,10 @@ local function buildBook(p)
   p.officer:SetPoint("BOTTOMLEFT", 0, 2)
   p.discord = UI.Button(p, "Copy for Discord", 130, 24, function() UI.CopyBox("The Book of the Road", ns.Herald.DiscordText(7)) end)
   p.discord:SetPoint("LEFT", p.officer, "RIGHT", 8, 0)
-  p.debt = UI.Button(p, "Name my slayer", 130, 24, function()
-    local f = ns.War.LastAttacker(300)
-    UI.Form({ title = "Blood Debt", text = "Who slew you? (First Surname)", input = f and f.name or "",
-      buttons = { { "Write the debt", function(_, txt) ns.War.DeclareDebtByHand(txt) end }, { "Cancel" } } })
-  end)
+  p.debt = UI.Button(p, "Declare a debt", 120, 24, function() UI.DeclareDebt() end)
   p.debt:SetPoint("BOTTOMRIGHT", 0, 2)
+  p.debts = UI.Button(p, "Blood Debts", 110, 24, function() UI.DebtsDialog() end)
+  p.debts:SetPoint("RIGHT", p.debt, "LEFT", -8, 0)
 end
 
 local function refreshBook(p)
@@ -144,12 +148,14 @@ local function refreshBook(p)
       "  |cff8a8a8a(" .. ns.FormatDate(d.at) .. ")|r"
   end
   if not any then out[#out + 1] = "  |cff8a8a8aNone declared.|r" end
-  local road = ns.Deeds.RoadThisWeek()
-  local rl = {}
-  for zone, n in pairs(road) do rl[#rl + 1] = zone .. " " .. n end
-  table.sort(rl)
+  local road, worst = ns.Tally.Road()
   out[#out + 1] = ""
-  out[#out + 1] = "|cffe8d27aThe road this week|r  " .. (#rl > 0 and table.concat(rl, ", ") or "|cff8a8a8ano kills on the road yet|r")
+  out[#out + 1] = "|cffe8d27aThe road this week|r"
+  for _, z in ipairs(road) do
+    out[#out + 1] = "  " .. z.zone .. ": |cff8fd16b" .. z.kills .. " slain|r, |cffd07060" .. z.falls .. " fallen|r"
+  end
+  if #road == 0 then out[#out + 1] = "  |cff8a8a8aNo blood on the road yet.|r"
+  elseif worst then out[#out + 1] = "  |cffd09050The road is worst in " .. worst.zone .. ".|r" end
   out[#out + 1] = ""
   out[#out + 1] = "|cffe8d27aThe Roll of Worthy Foes|r"
   local anyW = false
@@ -159,14 +165,16 @@ local function refreshBook(p)
   end
   if not anyW then out[#out + 1] = "  |cff8a8a8aNo names on the Roll.|r" end
   out[#out + 1] = ""
-  out[#out + 1] = "|cffe8d27aBlood Debts (this week)|r"
+  out[#out + 1] = "|cffe8d27aBlood Debts|r"
   local debts = ns.War.RecentDebts(7)
+  for _, e in ipairs(ns.War.OpenDebts()) do out[#out + 1] = "  " .. UI.DebtLine(e) .. " in " .. (e.d.zone or "?") end
   for _, e in ipairs(debts) do
-    local state = e.settled and ("|cff8fd16bsettled by " .. ns.Name(e.by) .. "|r") or (e.expired and "|cff8a8a8alapsed|r" or "|cffff7050open|r")
-    out[#out + 1] = "  " .. ns.Name(e.d.slayer) .. " slew " .. ns.Name(e.d.victim) .. " in " .. (e.d.zone or "?") ..
-      ", " .. ns.Ago(e.d.at) .. ". " .. state
+    if e.how then
+      out[#out + 1] = "  |cff8a8a8a" .. ns.Name(e.d.slayer) .. " for " .. ns.Name(e.d.victim) .. ": " .. e.how .. (e.by and (" by " .. ns.Name(e.by)) or "") ..
+        (e.reason and (", " .. e.reason) or "") .. "|r"
+    end
   end
-  if #debts == 0 then out[#out + 1] = "  |cff8a8a8aNo debts this week.|r" end
+  if #debts == 0 then out[#out + 1] = "  |cff8a8a8aNo debt stands.|r" end
   out[#out + 1] = ""
   out[#out + 1] = "|cffe8d27aThe Chronicle|r"
   local entries = ns.Data.BookEntries(80)
@@ -195,11 +203,9 @@ local function buildShrines(p)
   p.list:SetPoint("BOTTOMRIGHT", 0, 60)
   p.here = UI.Label(p, "", "GameFontHighlight", 540)
   p.here:SetPoint("BOTTOMLEFT", 2, 36)
-  p.vigil = UI.Button(p, "Keep vigil here", 140, 24, function()
-    if ns.Shrines.vigil then ns.Shrines.StopVigil("you rose") else
-      local ok, err = ns.Shrines.StartVigil()
-      if not ok and err then ns.Print(err) end
-    end
+  p.vigil = UI.Button(p, "Speak the rite", 120, 24, function()
+    local ok, err = ns.Shrines.Begin()
+    if not ok and err then ns.Print(err) end
     UI.Refresh()
   end)
   p.vigil:SetPoint("BOTTOMLEFT", 0, 2)
@@ -209,6 +215,11 @@ local function buildShrines(p)
     UI.Refresh()
   end)
   p.declare:SetPoint("LEFT", p.vigil, "RIGHT", 6, 0)
+  p.lore = UI.Button(p, "Its lore", 80, 24, function()
+    local here = ns.Shrines.Here()
+    if here then UI.ShrineLore(here) else ns.Print("Click a shrine to read its lore.") end
+  end)
+  p.lore:SetPoint("LEFT", p.declare, "RIGHT", 6, 0)
   p.newShrine = UI.Button(p, "New shrine", 100, 24, function()
     UI.Form({ title = "Hallow a new shrine here", width = 460, input = "",
       text = "Name the shrine. It is made where you stand, active at once.\n|cff9a9a9aTo bring back one of the Rule's shrines you took down, use its exact name.|r",
@@ -218,7 +229,7 @@ local function buildShrines(p)
         UI.Refresh()
       end }, { "Cancel" } } })
   end)
-  p.newShrine:SetPoint("LEFT", p.declare, "RIGHT", 6, 0)
+  p.newShrine:SetPoint("LEFT", p.lore, "RIGHT", 6, 0)
   p.note = UI.Label(p, "Officers: click a shrine to place it.", "GameFontDisableSmall")
   p.note:SetPoint("LEFT", p.newShrine, "RIGHT", 12, 0)
 end
@@ -229,11 +240,10 @@ local function refreshShrines(p)
     rows[#rows + 1] = { data = st.key, cells = { (st.active and "|cffe8d27a" or "") .. st.def.name .. (st.active and "|r" or ""), st.def.place, shrineState(st) } }
   end
   p.list:SetRows(rows)
-  local left = ns.Shrines.VigilLeft()
   local here, dist = ns.Shrines.Here()
-  if left then
-    p.here:SetText("Keeping vigil at " .. ns.Rules.SHRINE[ns.Shrines.vigil.key].name .. ": " .. math.ceil(left / 60) .. " minutes remain.")
-    p.vigil:SetText("Rise")
+  local r = ns.Rites.Active()
+  if r and r.shrine then
+    p.here:SetText("The rite at " .. ns.Rules.SHRINE[r.shrine].name .. ": " .. r.i .. " of " .. #r.steps .. " lines spoken.")
   else
     local text = "You are not at a wayshrine."
     if here then
@@ -243,16 +253,15 @@ local function refreshShrines(p)
       elseif ns.War.RelicLost() and not st.desecrated then
         text = text .. "|cffd07060The Grail is in Horde hands: no shrine lights until it's home.|r"
       elseif st.desecrated then
-        local can, why = ns.Shrines.CanConsecrate()
-        text = text .. (can and ("|cffd09050Desecrated.|r A vigil here reconsecrates it, an offering of " .. ns.Rules.CONSECRATE_GRACE .. " Grace.")
+        local can, why = ns.Shrines.CanCleanse()
+        text = text .. (can and ("|cffd09050Desecrated.|r It takes two to cleanse it, an offering of " .. ns.Rules.CLEANSE_GRACE .. " Grace from each.")
           or ("|cffd09050Desecrated.|r " .. why))
-      elseif ns.Vows.IsPenitent(ns.PlayerName()) then text = text .. "|cffd09050Under penance, your vigil won't light it.|r"
-      else text = text .. "A vigil here lights it." end
+      elseif ns.Vows.IsPenitent(ns.PlayerName()) then text = text .. "|cffd09050Under penance, your rite won't light it.|r"
+      else text = text .. "The Rite of Lighting lights it." end
     end
     local _, dd = ns.War.ActiveDeclaration()
     if dd then text = text .. "\n|cffe8d27aDeclared:|r " .. math.ceil((dd.till - ns.Now()) / 60) .. " minutes left for an honorable foe to fall by your hand." end
     p.here:SetText(text)
-    p.vigil:SetText("Keep vigil here")
   end
   p.note:SetShown(ns.IAmOfficer())
   p.newShrine:SetShown(ns.IsHighClerist(ns.PlayerName()))
@@ -314,7 +323,7 @@ end
 ----------------------------------------------------------------------
 local rollFilter -- nil = everyone, or a chapter key, or "none"
 local function buildRoll(p)
-  p.list = UI.List(p, { { "Name", 160 }, { "Rank", 100 }, { "Chapter", 100 }, { "Standing", 110 }, { "Next rank", 90 } },
+  p.list = UI.List(p, { { "Name", 145 }, { "Rank", 85 }, { "Chapter", 80 }, { "Standing", 100 }, { "Next rank", 150 } },
     function(name) UI.ServiceRecord(name) end)
   p.list:SetPoint("TOPLEFT")
   p.list:SetPoint("BOTTOMRIGHT", 0, 34)
@@ -360,13 +369,18 @@ local function refreshRoll(p)
     if keep then
     local g = ns.Grace.Compute(n)
     local nr = ns.Grace.NextRank(n, g)
+    local away = ns.Grace.OnLeave(n)
+    local good = ns.IAmOfficer() and ns.Grace.LastGoodWeek(g)
+    local ago = good and ns.Week() - good
     rows[#rows + 1] = { data = n, cells = {
       (ns.Online(n) and "|cff40ff40•|r " or "  ") .. ns.ColorName(n),
       R.RankName(ns.RankKey(n)),
       ch and short[ch] or "|cff8a8a8a-|r",
       ns.Grace.STANDING_TEXT[ns.Grace.Standing(n, g)],
-      (ns.IAmOfficer() and ns.Grace.BelowRank(n, g)) and "|cffd09050below rank|r" or
-        (nr and (nr.ready and ("|cff8fd16bready|r") or (nr.frozen and "|cffb04a3afrozen|r" or "|cff8a8a8anot yet|r")) or ""),
+      away and ("|cff9fc4e8on pilgrimage to " .. ns.FormatDate(away.till) .. "|r") or
+      (ns.IAmOfficer() and ns.Grace.BelowRank(n, g)) and ("|cffd09050wavering" .. (ago and (", good " .. ago .. "w ago") or "") .. "|r") or
+        (nr and (nr.ready and ("|cff8fd16bready|r") or (nr.frozen and "|cffb04a3afrozen|r" or "|cff8a8a8anot yet|r")) or "") ..
+        (good and ago > 1 and ("|cff8a8a8a, good " .. ago .. "w ago|r") or ""),
     } }
     end
   end
@@ -377,7 +391,7 @@ end
 -- Inquisitor
 ----------------------------------------------------------------------
 local function buildInquisitor(p)
-  p.list = UI.List(p, { { "Member", 150 }, { "Vow", 100 }, { "Case", 310 } }, function(v) UI.CaseDialog(v) end)
+  p.list = UI.List(p, { { "Member", 150 }, { "Vow", 100 }, { "Case", 310 } }, function(v) if v.debt then UI.DebtDialog(v.debt) else UI.CaseDialog(v) end end)
   p.list:SetPoint("TOPLEFT")
   p.list:SetPoint("BOTTOMRIGHT", 0, 34)
   p.note = UI.Label(p, "The shard witnesses; it does not judge. Click a case to rule on it.", "GameFontDisableSmall")
@@ -394,10 +408,18 @@ local function refreshInquisitor(p)
     if judge or v.d.confessed or s == "penance" then
     local what
     if s == "penance" then what = "Penance done; awaiting absolution"
-    elseif v.d.confessed then what = "Confessed" .. (v.d.account and v.d.account ~= "" and (": " .. v.d.account) or "")
+    elseif v.d.confessed then
+      local words = ns.IsConfessor(ns.PlayerName()) and ns.Seal.Words(v.key) or v.d.account
+      what = "Confessed" .. (words and words ~= "" and (": " .. words) or v.d.sealed and " |cff8a8a8a(under the seal)|r" or "")
     elseif v.d.state == "doubt" then what = "Doubt: " .. (v.d.evidence or "")
     else what = "Seen broken: " .. (v.d.evidence or "") end
     rows[#rows + 1] = { data = v, cells = { ns.ColorName(v.d.owner), R.VOW[v.d.vow].name, what } }
+    end
+  end
+  -- those who ask to lay down a Blood Debt
+  if ns.IsConfessor(ns.PlayerName()) or ns.IsHighClerist(ns.PlayerName()) then
+    for _, e in ipairs(ns.War.OpenDebts()) do
+      if e.d.ask then rows[#rows + 1] = { data = { debt = e.key }, cells = { ns.ColorName(e.d.victim), "Blood Debt", "Asks release from the debt on " .. e.d.slayer } } end
     end
   end
   p.list:SetRows(rows, judge and "No cases before the Inquisitor." or "No confessions waiting.")
@@ -456,6 +478,10 @@ local TABS = {
   { key = "chaplain", name = "Inquisitor", build = buildInquisitor, refresh = refreshInquisitor, judges = true },
   { key = "settings", name = "Settings", build = buildSettings, refresh = refreshSettings },
 }
+
+for _, x in ipairs(UI.ExtraTabs or {}) do
+  for i, t in ipairs(TABS) do if t.key == x.after then table.insert(TABS, i + 1, x); break end end
+end
 
 local function selectTab(key)
   current = key
@@ -567,7 +593,7 @@ function UI.ConfessDialog()
   end
   if #opts == 0 then UI.Info("Confession", "You hold no vow you could confess."); return end
   UI.Form({ title = "Confession", width = 500, options = opts, input = "",
-    text = "Confess a broken vow before it is discovered and your penance is lighter. Choose the vow, and say what happened (optional).",
+    text = "Confess a broken vow before it is discovered and your penance is lighter. Choose the vow, and say what happened (optional).\n|cff9a9a9aYour words go to the Confessor alone. The record says only that you confessed.|r",
     buttons = { { "Confess", function(key, words)
       if not key then ns.Print("Choose the vow."); return true end
       if ns.Vows.Confess(key, words) then ns.Announce("You have confessed. " .. (ns.Data.OfficeHolder("hospitaller") and "The Confessor" or "The Inquisitor") .. " will set your penance.", 0.9, 0.8, 0.6, "bell") end
@@ -580,6 +606,11 @@ function UI.VowChoices(v)
   local lines = { def.promise, "" }
   if v.d.evidence then lines[#lines + 1] = "The shard saw: " .. v.d.evidence end
   if v.d.account and v.d.account ~= "" then lines[#lines + 1] = "Your account: " .. v.d.account end
+  if v.d.sealed then
+    local words, heard = ns.Seal.Words(v.key)
+    if words then lines[#lines + 1] = "You confessed, under the seal: " .. words .. (heard and "\n|cff8fd16bThe Confessor has heard you.|r" or
+      "\n|cff8a8a8a" .. (ns.Data.OfficeHolder("hospitaller") and "Waiting for the Confessor to be online." or "The Order has no Confessor yet. It waits with you.") .. "|r") end
+  end
   if v.ruling then
     lines[#lines + 1] = "Ruling by " .. ns.Name(v.ruling.by) .. ": " .. (v.ruling.verdict == "cleared" and "cleared" or "broken") ..
       (v.ruling.penance and v.ruling.penance ~= "" and ("\nPenance: " .. v.ruling.penance) or "")
@@ -655,7 +686,7 @@ function UI.ServiceRecord(name)
     lines[#lines + 1] = ""
     local below = ns.Grace.BelowRank(name, g)
     if below then
-      lines[#lines + 1] = "|cffd09050Below rank: Grace " .. (officer and (g.total .. " of the " .. below .. " a ") or "under what a ") ..
+      lines[#lines + 1] = "|cffd09050Wavering: Grace " .. (officer and (g.total .. " of the " .. below .. " a ") or "under what a ") ..
         R.RankName(ns.RankKey(name)) .. " keeps.|r"
     end
     local nr = ns.Grace.NextRank(name, g)
@@ -677,6 +708,16 @@ function UI.ServiceRecord(name)
       lines[#lines + 1] = "|cffe8d27aPromotion|r   |cff9a9a9aOfficers are chosen by the High Clerist.|r"
     end
   end
+  local away = ns.Grace.OnLeave(name)
+  if away then lines[#lines + 1] = "|cff9fc4e8On pilgrimage until " .. ns.FormatDate(away.till) .. ".|r" end
+  if officer then
+    local good = ns.Grace.LastGoodWeek(g)
+    lines[#lines + 1] = "|cff9a9a9aLast good week: " .. (good and (good == ns.Week() and "this week" or good == ns.Week() - 1 and "last week" or (ns.Week() - good .. " weeks ago")) or "none yet") .. "|r"
+  end
+  for _, rel in ipairs(ns.Relics.Borne(name)) do lines[#lines + 1] = "Bears " .. rel.d.name .. ", since " .. ns.FormatDate(rel.d.since) end
+  local squire, knight = ns.Fellowship.SquireOf(name), ns.Fellowship.KnightOf(name)
+  if squire then lines[#lines + 1] = "Squire: " .. ns.Name(squire) end
+  if knight then lines[#lines + 1] = "Squire to " .. ns.Name(knight) end
   local eps = {}
   for _, e in ipairs(ns.Fellowship.EpithetsOf(name)) do eps[#eps + 1] = e.text end
   if #eps > 0 then lines[#lines + 1] = "Epithets: " .. table.concat(eps, ", ") end
@@ -697,7 +738,7 @@ function UI.ServiceRecord(name)
     local oathAt = ns.Preside.LastOath(name)
     if oathAt then lines[#lines + 1] = "The Oath last sworn or renewed: " .. ns.FormatDate(oathAt) .. ", " .. date("%Y", oathAt) end
     local marks = {}
-    for key, at in pairs(ns.Fellowship.MarksOf(name)) do marks[#marks + 1] = R.SHRINE[key].name end
+    for key, at in pairs(ns.Fellowship.MarksOf(name)) do if R.SHRINE[key] then marks[#marks + 1] = R.SHRINE[key].name end end
     table.sort(marks)
     if #marks > 0 then lines[#lines + 1] = "Pilgrim's marks: " .. table.concat(marks, ", ") end
     local pv, pd = ns.Vows.PenitentVow(name)
@@ -751,6 +792,9 @@ function UI.ServiceRecord(name)
     buttons[#buttons + 1] = { "Record a deed", function() UI.DeedDialog(name) end }
     buttons[#buttons + 1] = { "Rites", function() UI.RiteDialog(name) end }
     buttons[#buttons + 1] = { "Epithets", function() UI.EpithetDialog(name) end }
+  end
+  if officer and not ns.SameName(name, me) then
+    buttons[#buttons + 1] = { "Pilgrimage", function() UI.LeaveDialog(name) end }
   end
   if ns.Fellowship.CanAssignAny() then
     buttons[#buttons + 1] = { "Chapter", function() UI.ChapterDialog(name) end }
@@ -921,6 +965,10 @@ function UI.CaseDialog(v)
   if v.d.evidence then lines[#lines + 1] = "The shard saw: " .. v.d.evidence end
   if v.d.confessed then lines[#lines + 1] = "|cff8fd16bConfessed|r: the lighter penance is due." end
   if v.d.account and v.d.account ~= "" then lines[#lines + 1] = "Their account: " .. v.d.account end
+  if v.d.sealed then
+    local words = ns.IsConfessor(ns.PlayerName()) and ns.Seal.Words(v.key)
+    lines[#lines + 1] = words and ("|cffc8a0e0Under the seal:|r " .. words) or "|cff8a8a8aWhat they said is under the Confessor's seal.|r"
+  end
   if s == "penance" then
     lines[#lines + 1] = "Penance set: " .. (v.ruling.penance or "") .. "\nThey say it is done."
     UI.Form({ title = "Absolution", width = 480, text = table.concat(lines, "\n"),
@@ -1009,6 +1057,7 @@ end
 
 function UI.ShrineDialog(key)
   local st = ns.Shrines.State(key)
+  if not st.def or st.def.gone then return UI.Refresh() end
   local me = ns.PlayerName()
   local lines = { st.def.place, "", "State: " .. shrineState(st) }
   if st.desecrated then lines[#lines + 1] = ns.Name(st.desecratedVictim or "?") .. " fell here to " .. tostring(st.desecratedBy) .. ", " .. ns.Ago(st.desecratedAt) .. "." end
@@ -1017,27 +1066,32 @@ function UI.ShrineDialog(key)
     local dist = ns.Shrines.Distance(ns.Shrines.Pos(), d.pos)
     lines[#lines + 1] = dist and (dist < 1000 and ("You are " .. math.floor(dist) .. " yards away.") or "You are far from it.") or "You are far from it."
   end
-  local buttons = {}
+  local buttons = { { "Its lore", function() C_Timer.After(0, function() UI.ShrineLore(key) end) end } }
+  if ns.IsHighClerist(me) then
+    buttons[#buttons + 1] = { "Write lore", function() UI.EditLore(key) end }
+    buttons[#buttons + 1] = { "Write verses", function() UI.EditVerses(key) end }
+  end
   if ns.IAmOfficer() then
     buttons[#buttons + 1] = { st.placed and "Move it here" or "Place it here", function()
       local ok, err = ns.Shrines.PlaceHere(key)
       if not ok and err then ns.Print(err) end
     end }
-    if st.desecrated then buttons[#buttons + 1] = { "Reconsecrate (" .. ns.Rules.CONSECRATE_GRACE .. " Grace)", function() ns.Shrines.Reconsecrate(key) end } end
   end
   if ns.IsHighClerist(me) and st.placed then
     buttons[#buttons + 1] = { st.active and "Rest it" or "Make active", function() ns.Shrines.SetActive(key, not st.active) end }
   end
   if ns.IsHighClerist(me) then
     buttons[#buttons + 1] = { "Take down", function()
-      UI.Form({ title = "Take down " .. st.def.name .. "?", width = 420,
-        text = st.def.custom and "It will be gone from the Order's shrines." or
-          "One of the Rule's shrines. You can raise it again with New shrine and its exact name.",
-        buttons = { { "Take it down", function() ns.Shrines.Remove(key); UI.Refresh() end }, { "Cancel" } } })
+      C_Timer.After(0, function()
+        UI.Form({ title = "Take down " .. st.def.name .. "?", width = 420,
+          text = st.def.custom and "It will be gone from the Order's shrines." or
+            "One of the Rule's shrines. You can raise it again with New shrine and its exact name.",
+          buttons = { { "Take it down", function() ns.Shrines.Remove(key); UI.Refresh() end }, { "Cancel" } } })
+      end)
     end }
   end
   buttons[#buttons + 1] = { "Close" }
-  UI.Form({ title = st.def.name, width = 480, text = table.concat(lines, "\n"), buttons = buttons })
+  UI.Form({ title = st.def.name, width = #buttons > 4 and 720 or 480, text = table.concat(lines, "\n"), buttons = buttons })
 end
 
 function UI.BookActions()
@@ -1266,8 +1320,13 @@ function UI.PresideDialog()
               if ok then UI.PresideWindow(key) elseif key then ns.Print(key) end
             end }, { "Cancel" } } })
         else
-          UI.Form({ title = "Vote", width = 460, input = "", text = "The question put to the Sworn:",
-            buttons = { { "Next", function(_, q)
+          local qs = {}
+          for _, x in ipairs(ns.Treasury.Questions()) do qs[#qs + 1] = { x.d.text .. "  |cff8a8a8a(" .. ns.Short(x.d.who) .. ")|r", x.key } end
+          UI.Form({ title = "Vote", width = 520, input = "", options = #qs > 0 and qs or nil,
+            text = "The question put to the Sworn:" .. (#qs > 0 and "\n|cff9a9a9aWrite one, or choose one the Order has proposed.|r" or ""),
+            buttons = { { "Next", function(picked, q)
+              local from = picked and ns.Data.Get("questions", picked)
+              if from then q = from.text end
               C_Timer.After(0, function()
                 UI.Form({ title = "Vote", width = 460, input = "Aye, Nay", text = "The choices, separated by commas:",
                   buttons = { { "Put it to the vote", function(_, optText)
@@ -1277,6 +1336,7 @@ function UI.PresideDialog()
                       if o ~= "" and #options < 6 then options[#options + 1] = o end
                     end
                     local ok, key = ns.Preside.Start("vote", q, options)
+                    if ok and from then ns.Treasury.QuestionAsked(picked) end
                     if ok then UI.PresideWindow(key) elseif key then ns.Print(key) end
                   end }, { "Cancel" } } })
               end)
@@ -1399,13 +1459,13 @@ function UI.AnswerSession(key, d)
       UI.Form({ title = "Renew the Oath", width = 560, text = by .. " receives the Oath.\n\n" .. text,
         buttons = { { "Speak it aloud", function()
           ns.Preside.ClearShown(key)
-          ns.Prayer.Open("The Oath", "Kneel before " .. by .. " and speak each line. Then target them again to renew it.")
+          ns.Rites.OpenOath("The Oath", "Kneel before " .. by .. " and speak each line. Then target them again to renew it.")
         end }, { "I renew it", function() ns.Preside.Respond(key, "renewed") end }, { "Not now" } } })
     elseif step >= R.RANK_STEP.companion then
       UI.Form({ title = "The Oath", width = 600, text = by .. " receives your Oath. Speak it aloud, then swear.\n\n" .. text,
         buttons = { { "Speak it aloud", function()
           ns.Preside.ClearShown(key)
-          ns.Prayer.Open("The Oath", "Kneel before " .. by .. " and speak each line. Then target them again to swear.")
+          ns.Rites.OpenOath("The Oath", "Kneel before " .. by .. " and speak each line. Then target them again to swear.")
         end }, { "By Light and shield, I swear", function() ns.Preside.Respond(key, "sworn") end }, { "Not yet" } } })
     else
       UI.Info("The Oath", "Pilgrims learn the Oath; they do not yet swear it.\n\n" .. text)

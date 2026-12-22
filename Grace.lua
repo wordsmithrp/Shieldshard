@@ -1,4 +1,4 @@
--- Shieldshard: Grace (Rule, Section IV). Grace is never spent: it is worked out fresh from the record
+-- Shieldshard: Grace (Rule, Section IV). An offering is a row like any other: Grace is worked out fresh from the record
 -- each time, using the point values and caps in Rules.lua, so tuning the table re-weighs every deed.
 local ADDON, ns = ...
 
@@ -9,15 +9,16 @@ local R = ns.Rules
 
 -- Tokens of Favor: each giver's first FAVOR_PER_WEEK each week count, the rest don't.
 local function favorAllowed()
-  local byGiver = {}
+  local byGiver, feasts = {}, {}
   for key, d, rec in ns.Data.Each("grace") do
+    if d.src == "endowed" and d.ref then feasts[d.ref] = true end
     if d.src == "favor" then
       local k = ns.NameKey(rec.b) .. "#" .. ns.Week(d.at)
       byGiver[k] = byGiver[k] or {}
       table.insert(byGiver[k], { key = key, at = rec.t or 0 })
     end
   end
-  local ok = {}
+  local ok = { feasts = feasts }
   for _, list in pairs(byGiver) do
     table.sort(list, function(a, b) return a.at < b.at end)
     for i = 1, math.min(#list, R.FAVOR_PER_WEEK) do ok[list[i].key] = true end
@@ -49,19 +50,36 @@ local function habitual(v, all)
 end
 Grace._Habitual = habitual
 
+function Grace.SuretyReturned(vowKey)
+  local v = vowKey and ns.Data.Get("vows", vowKey)
+  if not v then return false end
+  local s = ns.Vows.Status({ d = v, ruling = ns.Data.Get("rulings", vowKey) })
+  return s == "absolved" or s == "cleared"
+end
+function Grace.PledgeReturned(debtKey)
+  local e = debtKey and ns.Data.Get("debtends", debtKey)
+  return e ~= nil and e.how ~= "settled"
+end
+
 -- Every deed and sin of a member: { at, src, kind, name, pts, by, note, counted }
 local function events(name, favor)
   local list = {}
-  for key, d, rec in ns.Data.Each("grace") do
-    if ns.SameName(d.who, name) then
+  for _, row in ipairs(ns.Data.OfMember("grace", "who", name)) do
+    local key, d, rec = row[1], row[2], row[3]
+    do
       if d.src == "ledger" then
         list[#list + 1] = { at = d.at or 0, src = "ledger", kind = "ledger", ledger = d, note = Grace.LedgerSummary(d),
           name = "The ledger for " .. Grace.MonthName(d.month), pts = d.pts or 0, counted = d.pts or 0, rowKey = key }
       else
         local src = R.SOURCES[d.src]
         if src and (d.src ~= "favor" or favor[key]) then
-          list[#list + 1] = { at = d.at or 0, src = d.src, kind = src.kind, name = src.name, pts = (src.by == "high" and d.pts) or src.pts,
-            by = rec.b, note = d.note, ref = d.ref, capped = src.cap, rowKey = key }
+          local pts, note = ((src.by == "high" or src.var) and d.pts) or src.pts, d.note
+          -- given back: surety once the penitent is absolved, a pledge on a debt that was never settled
+          if d.src == "surety" and Grace.SuretyReturned(d.ref) then pts, note = 0, (note or "") .. " (returned)" end
+          if d.src == "pledged" and Grace.PledgeReturned(d.ref) then pts, note = 0, (note or "") .. " (returned)" end
+          if d.src == "feast" and d.call and favor.feasts and favor.feasts[d.call] then pts = pts + 1; note = (note or "") .. " (endowed)" end
+          list[#list + 1] = { at = d.at or 0, src = d.src, kind = src.kind, name = src.name, pts = pts,
+            by = rec.b, note = note, ref = d.ref, capped = src.cap, rowKey = key }
         end
       end
     end
@@ -96,8 +114,17 @@ end
 -- R.FADE_AFTER_WEEKS weeks, then loses R.FADE_RATE of what is left each week after.
 -- The marks a broken vow leaves (and a broken vow not yet absolved) never fade.
 local NO_FADE = { broken = true, absolved = true }
-function Grace.Fade(at, now)
-  local age = math.floor(((now or ns.Now()) - (at or 0)) / 604800)
+function Grace.Age(at, now, leaves)
+  now, at = now or ns.Now(), at or 0
+  -- on pilgrimage Grace doesn't fade: that time doesn't age a deed
+  local paused = 0
+  for _, l in ipairs(leaves or {}) do
+    paused = paused + math.max(0, math.min(l.till, now) - math.max(l.from, at))
+  end
+  return math.floor((now - at - paused) / 604800)
+end
+function Grace.Fade(at, now, leaves)
+  local age = Grace.Age(at, now, leaves)
   if age < R.FADE_AFTER_WEEKS then return 1 end
   return (1 - R.FADE_RATE) ^ (age - R.FADE_AFTER_WEEKS + 1)
 end
@@ -105,10 +132,11 @@ end
 -- Work out a member's Grace (no cache).
 --   total   Grace as it stands now, after attrition (what ranks, standing and privileges look at)
 --   earned  every point ever earned, before attrition (the record of service)
-local function compute(name, favor)
+local function compute(name, favor, when)
+  local leaves = Grace.LeavesOf(name)
   local list = events(name, favor)
   local used, kindsInWeek, weekPts, ledgerWeeks = {}, {}, {}, {}
-  local now = ns.Now()
+  local now = when or ns.Now()
   local total, month, byKind = 0, 0, {}
   local earned = 0
   -- Grace (pos) and sins (neg) are kept apart, so the High Clerist's floor holds up faded Grace
@@ -117,11 +145,18 @@ local function compute(name, favor)
   -- Grace given in offerings: taken off before the floor (a sin counts after it)
   local given, givenFull = 0, 0
   local lastBreak
-  local function add(pts, faded, offering)
+  -- what was earned and given, by how many weeks old it is now: the floor needs to know when
+  local flow, oldest = {}, 0
+  local function add(pts, faded, offering, at)
     earned = earned + pts
     if pts >= 0 then pos = pos + faded; earnedPos = earnedPos + pts
     elseif offering then given = given + faded; givenFull = givenFull + pts
     else neg = neg + faded end
+    if pts > 0 or offering then
+      local a = math.max(0, math.min(1000, Grace.Age(at, now, leaves)))
+      flow[a] = (flow[a] or 0) + pts
+      oldest = math.max(oldest, a)
+    end
   end
   for _, e in ipairs(list) do
     if e.ledger then
@@ -132,15 +167,15 @@ local function compute(name, favor)
         local w = tonumber(wk)
         if w then
           inWeeks = inWeeks + pts
-          local fade = Grace.Fade(Grace.WeekStart(w), now)
+          local fade = Grace.Fade(Grace.WeekStart(w), now, leaves)
           -- a week below nothing: what the month gave in offerings explains it first, then sins
           local off = pts < 0 and math.max(pts, offered) or 0
-          if off < 0 then offered = offered - off; add(off, off * fade, true) end
-          if pts - off ~= 0 then add(pts - off, (pts - off) * fade) end
+          if off < 0 then offered = offered - off; add(off, off * fade, true, Grace.WeekStart(w)) end
+          if pts - off ~= 0 then add(pts - off, (pts - off) * fade, false, Grace.WeekStart(w)) end
         end
       end
       local rest = e.counted - inWeeks
-      if rest ~= 0 then add(rest, rest * Grace.Fade(e.at, now)) end
+      if rest ~= 0 then add(rest, rest * Grace.Fade(e.at, now, leaves), false, e.at) end
       for k, pts in pairs(e.ledger.kinds or {}) do byKind[k] = (byKind[k] or 0) + pts end
       for wk, pts in pairs(e.ledger.weeks or {}) do
         local w = tonumber(wk)
@@ -170,7 +205,7 @@ local function compute(name, favor)
         kindsInWeek[wk] = kindsInWeek[wk] or {}
         kindsInWeek[wk][e.kind] = true
       end
-      add(counted, NO_FADE[e.src] and counted or counted * Grace.Fade(e.at, now), e.kind == "offering")
+      add(counted, NO_FADE[e.src] and counted or counted * Grace.Fade(e.at, now, leaves), e.kind == "offering", e.at)
       byKind[e.kind] = (byKind[e.kind] or 0) + counted
       -- an offering is Grace given up, not a sin: it lowers Grace but never spoils a good week
       if e.kind ~= "offering" then weekPts[wk] = (weekPts[wk] or 0) + counted end
@@ -185,7 +220,7 @@ local function compute(name, favor)
       local at = Grace.WeekStart(wk) + 6 * 86400
       list[#list + 1] = { at = at, src = "breadth", kind = "recognition", name = "Breadth: Grace in " .. n .. " kinds this week",
         pts = R.BREADTH_BONUS, counted = R.BREADTH_BONUS }
-      add(R.BREADTH_BONUS, R.BREADTH_BONUS * Grace.Fade(at, now))
+      add(R.BREADTH_BONUS, R.BREADTH_BONUS * Grace.Fade(at, now, leaves), false, at)
       byKind.recognition = (byKind.recognition or 0) + R.BREADTH_BONUS
       weekPts[wk] = (weekPts[wk] or 0) + R.BREADTH_BONUS
       if now - at < 28 * 86400 then month = month + R.BREADTH_BONUS end
@@ -195,16 +230,40 @@ local function compute(name, favor)
   -- the High Clerist's floor: attrition stops here, but it never gives what wasn't earned,
   -- and sins still count below it
   local fl = ns.Data.Get("floors", ns.NameKey(name))
-  local floor, floored = fl and fl.floor, false
+  local hand = fl and fl.floor
+  -- every rank has a floor a little below what it asks
+  local auto = Grace.AutoFloor(name)
+  local floor, floored = math.max(hand or 0, auto), false
+  if floor == 0 then floor = nil end
   pos = pos + given
   if floor then
-    local keep = math.min(floor, math.max(0, earnedPos + givenFull))
-    if pos < keep then pos = keep; floored = true end
+    -- Walk the weeks from the first deed to now. Fading stops at the floor as it happens, so what is earned
+    -- afterwards is added on top: a member resting at 64 is back at 80 with 16 more, not sixty.
+    -- A floor holds only from when it began: a new rank's from the promotion, a hand-set one from its day.
+    local prof = ns.Data.Get("profiles", ns.NameKey(name))
+    local step = ns.RankStep(name)
+    local risen = prof and prof.rank == step and type(prof.rankAt) == "number" and Grace.Age(prof.rankAt, now, leaves) or nil
+    local before = risen and R.RANKS[step - 1] and math.floor((R.RANKS[step - 1].grace or 0) * R.FLOOR_SHARE + 0.5) or auto
+    local handAge = hand and Grace.Age(fl.at, now, leaves) or -1
+    local pool, had = 0, 0
+    for i = oldest, 0, -1 do
+      had = had + (flow[i] or 0)
+      pool = (pool + (flow[i + R.FADE_AFTER_WEEKS] or 0)) * (1 - R.FADE_RATE)
+      local fresh = 0
+      for a = i, i + R.FADE_AFTER_WEEKS - 1 do fresh = fresh + (flow[a] or 0) end
+      local f = (risen and i > risen) and before or auto
+      if hand and i <= handAge then f = math.max(f, hand) end
+      if i == 0 then f = floor end
+      local keep = math.min(f, math.max(0, had))
+      floored = false
+      if pool + fresh < keep then pool = keep - fresh; floored = true end
+      if i == 0 then pos = pool + fresh end
+    end
   end
   total = pos + neg
   total = total >= 0 and math.floor(total + 0.5) or -math.floor(-total + 0.5)
-  return { total = total, earned = earned, floor = floor, floored = floored, month = month, weeks = weekPts, list = list, byKind = byKind,
-    kindWeeks = kindsInWeek, lastBreak = lastBreak }
+  return { total = total, earned = earned, floor = floor, hand = hand, floored = floored, month = month, weeks = weekPts, list = list, byKind = byKind,
+    kindWeeks = kindsInWeek, lastBreak = lastBreak, away = Grace.AwayWeeks(leaves) }
 end
 
 -- Grace is worked out once and reused until a record that bears on it changes (or a minute passes),
@@ -212,7 +271,7 @@ end
 local cache, gen, favorCache = {}, 0, nil
 local function invalidate() gen = gen + 1; favorCache = nil end
 Grace.Invalidate = invalidate
-local AFFECTS = { grace = true, vows = true, rulings = true, floors = true, relic = true }
+local AFFECTS = { grace = true, vows = true, rulings = true, floors = true, relic = true, leaves = true, debtends = true, profiles = true }
 ns.On("DATA_CHANGED", function(coll) if coll == nil or AFFECTS[coll] then invalidate() end end)
 ns.On("ROSTER", invalidate)
 
@@ -239,17 +298,33 @@ end
 ----------------------------------------------------------------------
 -- Good weeks among the last `of` weeks, this week included.
 function Grace.GoodWeeks(g, of, now)
-  local cur = ns.Week(now or ns.Now())
   local n = 0
-  for wk = cur - of + 1, cur do
+  for wk = Grace.WindowStart(g, of, now), ns.Week(now or ns.Now()) do
     if (g.weeks[wk] or 0) >= R.GOOD_WEEK then n = n + 1 end
   end
-  return n
+  return math.min(n, of)
+end
+-- The first week of a window of `of` weeks. Weeks away on pilgrimage don't count against anyone: the window
+-- reaches back past them.
+function Grace.WindowStart(g, of, now)
+  local wk = ns.Week(now or ns.Now())
+  local used = 0
+  while true do
+    if not (g.away and g.away[wk]) or (g.weeks[wk] or 0) >= R.GOOD_WEEK then used = used + 1 end
+    if used >= of then return wk end
+    wk = wk - 1
+  end
+end
+-- The start of the latest good week, or nil.
+function Grace.LastGoodWeek(g)
+  local best
+  for wk, pts in pairs(g.weeks) do if pts >= R.GOOD_WEEK and (not best or wk > best) then best = wk end end
+  return best
 end
 
 -- Different kinds of Grace earned within the last `of` weeks.
 function Grace.KindsWithin(g, of, now)
-  local from = ns.Week(now or ns.Now()) - of + 1
+  local from = Grace.WindowStart(g, of, now)
   local seen, n = {}, 0
   for wk, kinds in pairs(g.kindWeeks or {}) do
     if wk >= from then
@@ -317,9 +392,63 @@ function Grace.BelowRank(name, g)
   local step = ns.RankStep(name)
   local cur = step and step > 0 and R.RANKS[step]
   if not cur or cur.officer or not cur.grace then return nil end
+  if Grace.AtPeace(name) then return nil end
   g = g or Grace.Compute(name)
   if g.total < cur.grace then return cur.grace end
 end
+
+-- What a member's rank asks of them (officers are held to a Knight's number), or 0.
+function Grace.RankNeed(name)
+  local cur = R.RANKS[ns.RankStep(name) or 0]
+  if not cur then return 0 end
+  if cur.officer then return R.RANKS[R.RANK_STEP.knight].grace end
+  return cur.grace or 0
+end
+function Grace.AutoFloor(name) return math.floor(Grace.RankNeed(name) * R.FLOOR_SHARE + 0.5) end
+
+-- In the first weeks at a new rank no one wavers. (Each shard notes its owner's promotions in their profile.)
+function Grace.AtPeace(name)
+  local p = ns.Data.Get("profiles", ns.NameKey(name))
+  return p ~= nil and type(p.rankAt) == "number" and p.rank == ns.RankStep(name) and ns.Now() - p.rankAt < R.PEACE_DAYS * 86400
+end
+
+-- May this member spend this much Grace? true, or false and why not.
+function Grace.CanSpend(name, n)
+  if ns.Vows.IsPenitent(name) then return false, "Those under penance make no offerings. Seek absolution first." end
+  if Grace.BelowRank(name) then return false, "Your light wavers. Climb back to your rank before you spend Grace." end
+  local g = Grace.Compute(name)
+  local keep = ns.IsOfficer(name) and Grace.AutoFloor(name) or Grace.RankNeed(name)
+  keep = math.max(keep, g.hand or 0)
+  if g.total - n < keep then
+    return false, "That is " .. n .. " Grace. You have " .. g.total .. ", and your rank keeps " .. keep .. "."
+  end
+  return true
+end
+
+-- Spend Grace. `pts` only for offerings of any amount.
+function Grace.Spend(src, ref, note, pts)
+  local def = R.SOURCES[src]
+  local n = pts or -def.pts
+  local ok, why = Grace.CanSpend(ns.PlayerName(), n)
+  if not ok then return false, why end
+  ok = ns.Data.Put("grace", ns.NewId(), { who = ns.PlayerName(), src = src, at = ns.Now(), ref = ref, note = ns.Clean(note or "", 120), pts = pts and -pts or nil })
+  if not ok then return false, "The shard would not write it." end
+  return true
+end
+
+-- What Grace unlocks (needed, not spent). Officers have it all.
+function Grace.Unlocked(name, key)
+  if ns.IsOfficer(name) then return true end
+  local u = R.UNLOCK[key]
+  if ns.Vows.IsPenitent(name) then return false, "Not while under penance." end
+  if Grace.BelowRank(name) then return false, "Not while your light wavers." end
+  local have = Grace.Compute(name).total
+  if have < u.grace then return false, "That takes " .. u.grace .. " Grace." end
+  return true
+end
+
+-- Grace as it would stand at a later moment, were nothing more done.
+function Grace.At(name, when) return compute(name, favorNow(), when) end
 
 function Grace.StandingTier(key)
   for _, tier in ipairs(R.STANDINGS) do if tier.key == key then return tier end end
@@ -443,17 +572,19 @@ end
 
 -- My own shard records a deed it witnessed. `ref` ties it to what it settles. Once a deed has reached its
 -- weekly cap, more of it earns nothing, so it isn't written at all (the record stays readable).
-function Grace.Earn(src, ref, note)
+function Grace.Earn(src, ref, note, pts)
   local def = R.SOURCES[src]
   if not def or def.by ~= "self" then return false end
+  -- the Roll of Honor counts every deed, past the weekly cap too
+  ns.Fire("DEED", src, ref, note)
   if def.cap and not def.always and Grace.CountThisWeek(ns.PlayerName(), src) >= def.cap then return false, "capped" end
-  return ns.Data.Put("grace", ns.NewId(), { who = ns.PlayerName(), src = src, at = ns.Now(), ref = ref, note = ns.Clean(note or "", 120) })
+  return ns.Data.Put("grace", ns.NewId(), { who = ns.PlayerName(), src = src, at = ns.Now(), ref = ref, note = ns.Clean(note or "", 120), pts = def.var and pts or nil })
 end
 
 -- Has anyone recorded Grace for this ref (a settled Blood Debt)?
-function Grace.Settled(src, ref)
+function Grace.Settled(src, ref, who)
   for _, d, rec in ns.Data.Each("grace") do
-    if d.src == src and d.ref == ref then return true, d.who end
+    if d.src == src and d.ref == ref and (who == nil or ns.SameName(d.who, who)) then return true, d.who end
   end
   return false
 end

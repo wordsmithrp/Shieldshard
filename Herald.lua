@@ -174,14 +174,19 @@ function Herald.DiscordText(days)
   for _, d in ns.Data.Each("anathema") do an[#an + 1] = "- " .. (d.name or ("<" .. tostring(d.guild) .. ">")) .. (d.reason and d.reason ~= "" and (": " .. d.reason) or "") end
   if #an > 0 then out[#out + 1] = ""; out[#out + 1] = "**Anathema**"; for _, l in ipairs(an) do out[#out + 1] = l end end
   local road = {}
-  for zone, n in pairs(ns.Deeds.RoadThisWeek()) do road[#road + 1] = "- " .. zone .. ": " .. n .. " foes slain" end
-  table.sort(road)
-  if #road > 0 then out[#out + 1] = ""; out[#out + 1] = "**The Road Held**"; for _, l in ipairs(road) do out[#out + 1] = l end end
+  for _, z in ipairs((ns.Tally.Road())) do road[#road + 1] = "- " .. z.zone .. ": " .. z.kills .. " slain, " .. z.falls .. " fallen" end
+  if #road > 0 then out[#out + 1] = ""; out[#out + 1] = "**The Road This Week**"; for _, l in ipairs(road) do out[#out + 1] = l end end
   local lit = {}
   for _, st in ipairs(ns.Shrines.All()) do
     if st.active then lit[#lit + 1] = "- " .. st.def.name .. ": " .. (st.desecrated and "desecrated" or (st.lit and ("lit by " .. ns.Name(st.litBy)) or "dark")) end
   end
   if #lit > 0 then out[#out + 1] = ""; out[#out + 1] = "**The Shrines**"; for _, l in ipairs(lit) do out[#out + 1] = l end end
+  local titles = {}
+  for _, h in ipairs(R.HONORS) do
+    local x = ns.Honor.Holders()[h.key]
+    if x then titles[#titles + 1] = "- " .. h.text .. ": " .. x.name .. " (" .. x.n .. ")" end
+  end
+  if #titles > 0 then out[#out + 1] = ""; out[#out + 1] = "**The Roll of Honor**"; for _, l in ipairs(titles) do out[#out + 1] = l end end
   local entries = {}
   for _, e in ipairs(ns.Data.BookEntries()) do
     if t - (e.at or 0) < days * 86400 then entries[#entries + 1] = e end

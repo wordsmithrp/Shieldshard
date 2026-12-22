@@ -114,8 +114,10 @@ function Fellow.UpdateProfile()
   -- the profile carries the assigned chapter, so shards older than 0.19.0 show it too
   local chapter = Fellow.ChapterOf(me)
   local old = Fellow.Profile(me)
-  if old and old.bind == bind and old.chapter == chapter then return end
-  ns.Data.Put("profiles", ns.NameKey(me), { who = me, bind = bind, chapter = chapter, at = ns.Now() })
+  if ns.RankStep(me) == 0 then return end -- the roster isn't here yet
+  local row = ns.Keeping.NoteRank({ who = me, bind = bind, chapter = chapter, at = ns.Now() }, old)
+  if old and old.bind == bind and old.chapter == chapter and old.rank == row.rank then return end
+  ns.Data.Put("profiles", ns.NameKey(me), row)
   if old and old.chapter ~= chapter then
     ns.Print(chapter and ("You are assigned to the " .. Fellow.ChapterName(chapter) .. ".") or "You are released from your chapter.")
   end
@@ -142,6 +144,7 @@ end
 function Fellow.CanSponsor(name)
   if ns.RankStep(name) < R.RANK_STEP.sworn then return false, "not yet Sworn" end
   if ns.Vows.IsPenitent(name) then return false, "under penance" end
+  if ns.Grace.BelowRank(name) then return false, "wavering" end
   local have = ns.Grace.Compute(name).total
   if have < R.SPONSOR_GRACE then return false, have .. " of " .. R.SPONSOR_GRACE .. " Grace" end
   return true
@@ -155,6 +158,7 @@ function Fellow.Sponsor(pilgrim, sponsor)
   if ns.SameName(sponsor, pilgrim) then return false, "No one sponsors themselves." end
   if Fellow.SponsorOf(pilgrim) and not ns.IAmOfficer() then return false, ns.Name(pilgrim) .. " already has a sponsor." end
   if ns.Vows.IsPenitent(sponsor) then return false, ns.Name(sponsor) .. " is under penance." end
+  if ns.Grace.BelowRank(sponsor) then return false, ns.Name(sponsor) .. "'s light wavers." end
   if ns.Grace.Compute(sponsor).total < R.SPONSOR_GRACE then return false, ns.Name(sponsor) .. " lacks the Grace to sponsor." end
   local ok = ns.Data.Put("bonds", "sponsor#" .. ns.NameKey(pilgrim), { kind = "sponsor", who = ns.Name(pilgrim), by = sponsor, at = ns.Now() })
   if ok then ns.Data.Chronicle("sponsor", sponsor .. " stands sponsor for " .. ns.Name(pilgrim) .. ".") end
@@ -221,51 +225,46 @@ function Fellow.StripEpithet(key)
   return ns.Data.Delete("epithets", key)
 end
 
--- Who leads in each automatic epithet: { [text] = { names } }
-function Fellow.AutoHolders()
-  local counts = {}
-  for _, d in ns.Data.Each("grace") do
-    for _, e in ipairs(R.AUTO_EPITHETS) do
-      -- a monthly ledger keeps how many of each deed it rolled up
-      local n = (d.src == e.src and 1) or (d.src == "ledger" and type(d.srcs) == "table" and tonumber(d.srcs[e.src])) or 0
-      if n > 0 then
-        counts[e.src] = counts[e.src] or {}
-        local k = ns.Name(d.who)
-        counts[e.src][k] = (counts[e.src][k] or 0) + n
-      end
-    end
-  end
-  local out = {}
-  for _, e in ipairs(R.AUTO_EPITHETS) do
-    local best, names = e.min - 1, {}
-    for name, n in pairs(counts[e.src] or {}) do
-      if n > best then best, names = n, { name } elseif n == best and n >= e.min then names[#names + 1] = name end
-    end
-    table.sort(names)
-    out[e.text] = { names = names, count = best, desc = e.desc }
-  end
-  return out
-end
-
--- { { text, key (awarded ones only), auto } }
+-- { { text, key (awarded ones only), auto } }: awarded, held and earned (Honor.lua)
 function Fellow.EpithetsOf(name)
   local out = {}
-  for key, d in ns.Data.Each("epithets") do
-    if ns.SameName(d.who, name) then out[#out + 1] = { text = d.text, key = key } end
-  end
-  for text, h in pairs(Fellow.AutoHolders()) do
-    for _, n in ipairs(h.names) do
-      if ns.SameName(n, name) then out[#out + 1] = { text = text, auto = true } end
-    end
-  end
-  table.sort(out, function(a, b) return a.text < b.text end)
+  for _, e in ipairs(ns.Honor.Of(name)) do out[#out + 1] = { text = e.text, key = e.id, auto = e.kind ~= "awarded" } end
   return out
 end
 
 function Fellow.Styled(name)
-  local eps = Fellow.EpithetsOf(name)
-  return ns.Name(name) .. (eps[1] and (", " .. eps[1].text) or "")
+  local worn = ns.Honor.Worn(name)
+  return ns.Name(name) .. (worn and (", " .. worn) or "")
 end
+
+----------------------------------------------------------------------
+-- Knight and squire: the knight names them, and earns a little for fighting beside them.
+----------------------------------------------------------------------
+function Fellow.SquireOf(knight)
+  local d = ns.Data.Get("bonds", "squire#" .. ns.NameKey(knight))
+  return d and d.squire
+end
+function Fellow.KnightOf(name)
+  for _, d in ns.Data.Each("bonds") do if d.kind == "squire" and ns.SameName(d.squire, name) then return d.by end end
+end
+function Fellow.TakeSquire(name)
+  local me = ns.PlayerName()
+  if not name then return ns.Data.Delete("bonds", "squire#" .. ns.NameKey(me)) end
+  local ok, why = ns.Grace.Unlocked(me, "squire")
+  if not ok then return false, why end
+  if ns.SameName(name, me) then return false, "Choose someone else." end
+  local step = ns.RankStep(name)
+  if step == 0 or step > R.RANK_STEP.companion then return false, "A squire is a Pilgrim or a Companion." end
+  if Fellow.KnightOf(name) then return false, ns.Name(name) .. " already serves " .. ns.Name(Fellow.KnightOf(name)) .. "." end
+  ok = ns.Data.Put("bonds", "squire#" .. ns.NameKey(me), { kind = "squire", by = me, squire = ns.Name(name), at = ns.Now() })
+  if ok then ns.Data.Chronicle("squire", ns.Name(name) .. " is taken as squire by " .. me .. ".") end
+  return ok
+end
+ns.On("HONORABLE_KILL", function(foe)
+  local sq = ns.War.Fought(foe) and Fellow.SquireOf(ns.PlayerName())
+  if not sq then return end
+  for _, w in ipairs(ns.Witness.Nearby()) do if ns.SameName(w.name, sq) then return ns.Grace.Earn("squired", ns.NameKey(sq), sq) end end
+end)
 
 ----------------------------------------------------------------------
 -- Pilgrim's marks
@@ -344,7 +343,10 @@ function Fellow.CheckSponsees()
   end
 end
 
-ns.On("ROSTER", function() ns.Try("Fellow.CheckSponsees", Fellow.CheckSponsees) end)
+ns.On("ROSTER", function()
+  ns.Try("Fellow.CheckSponsees", Fellow.CheckSponsees)
+  ns.Try("Fellow.UpdateProfile", Fellow.UpdateProfile)
+end)
 ns.On("DATA_READY", function()
   ns.Try("Fellow.UpdateProfile", Fellow.UpdateProfile)
   if C_Timer then

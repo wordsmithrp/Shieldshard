@@ -213,7 +213,7 @@ function Conduct.CheckWord()
       if said and said.ans == "Y" then
         local came = false
         for _, n in ipairs(d.present) do if ns.SameName(n, me) then came = true; break end end
-        if not came and not ns.Grace.Settled("brokenword", c.key) then
+        if not came and not ns.Grace.Settled("brokenword", c.key, me) then
           local def = R.CALL[d.kind]
           ns.Grace.Earn("brokenword", c.key, (def and def.name or "A call") .. ", " .. ns.FormatDate(d.at))
           ns.Print("You answered " .. (def and def.name or "a call") .. " but were not counted among those who came. A small mark on your record.")

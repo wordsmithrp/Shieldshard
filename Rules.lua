@@ -158,7 +158,18 @@ R.SOURCES = {
   declared  = { kind = "war", name = "Kept a declaration", pts = 2, cap = 2, by = "self" },
   grailsought = { kind = "war", name = "Sought the Grail where it fell", pts = 2, cap = 2, by = "self" },
   relicborne = { kind = "war", name = "Bore the Grail an hour in the field", pts = 1, cap = 3, by = "self" },
-  consecrate = { kind = "offering", name = "Reconsecrated a wayshrine (an offering)", pts = -10, by = "self" },
+  consecrate = { kind = "offering", name = "Reconsecrated a wayshrine (an offering)", pts = -10, by = "self" }, -- before 0.23.0
+  cleansed   = { kind = "offering", name = "Cleansed a wayshrine (half the offering)", pts = -5, by = "self" },
+  intention  = { kind = "offering", name = "Set an intention at a shrine", pts = -5, by = "self" },
+  surety     = { kind = "offering", name = "Stood surety for a penitent", pts = -5, by = "self" }, -- returned when they are absolved
+  hunt       = { kind = "offering", name = "Called a Hunt", pts = -10, by = "self" },
+  endowed    = { kind = "offering", name = "Endowed a feast", pts = -10, by = "self" },
+  renamed    = { kind = "offering", name = "Had an epithet made their own", pts = -15, by = "self" },
+  -- `var`: the row carries its own amount, between 1 and `most`
+  pledged    = { kind = "offering", name = "Pledged a bounty on a Blood Debt", pts = 0, by = "self", var = -1, most = 5 }, -- returned if the debt is released or struck
+  chest      = { kind = "offering", name = "Gave to the common chest", pts = 0, by = "self", var = -1, most = 100 },
+  bounty     = { kind = "war", name = "Collected a bounty", pts = 0, cap = 5, by = "self", var = 1, most = 15 },
+  squired    = { kind = "fellowship", name = "Fought beside your squire", pts = 1, cap = 3, by = "self" },
   hours     = { kind = "devotion", name = "Attended the hours of prayer", pts = 1, cap = 5, by = "officer" },
   feast     = { kind = "devotion", name = "Attended a feast or the Mass for the Fallen", pts = 2, cap = 2, by = "officer" },
   mark      = { kind = "devotion", name = "Earned a pilgrim's mark", pts = 2, cap = 3, by = "officer" },
@@ -219,7 +230,8 @@ R.HABITUAL_DAYS = 30       -- breaking the same vow again within this many days.
 R.HABITUAL_FACTOR = 2      -- ...costs this many times as much
 R.LEDGER_AFTER_DAYS = 28   -- weeks that ended this long ago are rolled into monthly ledgers
 R.BOOK_DAYS = 183          -- the Book keeps about six months in game; older history lives in Discord
-R.AGE_DAYS = { book = 183, calls = 90, answers = 90, lights = 90 } -- rows older than this are let go
+R.AGE_DAYS = { book = 183, calls = 90, answers = 90, lights = 90, falls = 200, regard = 200, tally = 200, signs = 5, hunts = 5,
+  intentions = 10, leaves = 400, questions = 90 } -- rows older than this are let go
 R.CAMP_KILLS = 3           -- the same foe slain this many times...
 R.CAMP_MINUTES = 15        -- ...within this many minutes is brought before the Inquisitor
 R.ABANDON_MINUTES = 3      -- a fallen brother left unraised this long
@@ -260,7 +272,8 @@ R.FADE_RATE = 0.10
 -- member hasn't earned (in all, after sins), and fresh sins and broken vows still count against them.
 R.FLOOR_MAX = 500
 
-R.DEBT_HOURS = 24          -- how long a Blood Debt stands
+R.DEBT_HOURS = 24          -- how long a fallen member has to declare a Blood Debt (once declared it stands until ended)
+R.OLD_DEBT_DAYS = 30       -- an open debt this old is an Old Debt
 
 ----------------------------------------------------------------------
 -- Wayshrines (Rule, Section VII). Officers place each one by standing on the spot in game.
@@ -287,15 +300,72 @@ setmetatable(R.SHRINE, { __index = function(_, key)
   if d and d.custom and type(d.name) == "string" then
     return { key = key, name = d.name, place = d.place or "", kind = "custom", custom = true }
   end
+  -- one that was taken down: old records still speak of it by name
+  local rows = ns.Data and ns.Data.Raw and ns.Data.Raw("shrines")
+  local gone = rows and rows[key]
+  if gone and type(gone.d) == "table" and gone.d.custom and type(gone.d.name) == "string" then
+    return { key = key, name = gone.d.name, place = gone.d.place or "", kind = "custom", custom = true, gone = true }
+  end
 end })
 
-R.SHRINE_RADIUS = 40   -- yards: how close counts as "at the shrine" (a vigil breaks past this + 5)
-R.VIGIL_MINUTES = 15   -- a vigil's length
+R.SHRINE_RADIUS = 40   -- yards: how close counts as "at the shrine" (a rite breaks past this + 5)
 R.LIGHT_DAYS = 7       -- a lit shrine fades over this many days
-R.OATH_MINUTES = 10    -- after a kept vigil, the Oath must be spoken at the shrine within this long to light it
--- Lighting a shrine by vigil is free to any member not under penance. Reconsecrating a desecrated one is
--- an offering: it costs the one who does it this much Grace (by vigil there, or an officer's rite).
-R.CONSECRATE_GRACE = 10
+-- The Oath is the vigil: each line of a rite unlocks this many seconds after the last.
+R.RITE_GATE = 10
+R.RITE_GATE_BEARER = 5 -- for the Grail's bearer, lighting a shrine
+R.RITE_IDLE = 300      -- a rite left this long with nothing spoken is broken
+R.AMEN = "May it be so."
+R.WARCRY = "For the Knights of the Road!"
+-- Lighting a shrine is free to any member not under penance. Cleansing a desecrated one takes two, and is an
+-- offering split between them: each gives this much Grace.
+R.CLEANSE_GRACE = 5
+
+-- The Rite of Lighting: three verses of the shrine's own (the High Clerist writes them in game; these are
+-- the first ones), a turn, the Oath, the lamp, "May it be so", and the cry. Keep every line under 190 letters.
+R.VERSES = {
+  thandol = {
+    "Now the Span was broken in the days of war, and the two shores called to one another across the water.",
+    "And one who kept the road stood upon it and said: While I stand here, it is not broken.",
+    "Therefore keep the Span, you who pass over; for a bridge is a promise that the far shore is still there.",
+  },
+  default = {
+    "Now the road was dark, and those who walked it had no lamp but the one they carried for each other.",
+    "And one knelt by the wayside and set down a light, and said: Let whoever comes after me see this and take heart.",
+    "Therefore keep the lamp, you who pass by; for the night is long, and you are not the last upon the road.",
+  },
+}
+R.LIGHT_TURN = "So it is written, and so I have found it. Hear now what I have sworn."
+R.LIGHT_EMOTE = "lights the lamp, and shelters the flame with one hand until it holds."
+-- The Rite of Cleansing: { who, line }. L leads, S is the second. %s is the slayer's name.
+R.CLEANSING = {
+  { "L", "Here the enemy struck, and here the light went out. We have come to kindle it again." },
+  { "S", "We have come, and we will not be moved." },
+  { "L", "Shadow that lies upon this stone, hear the Order of Saint Mara. You were not invited, and you shall not stay." },
+  { "S", "Go out from it." },
+  { "L", "By the shield that was shattered and shelters us still, by the cup that was poured out and is not empty, depart." },
+  { "S", "Go out from it, and do not return." },
+  { "L", "A brother of the Order fell on this ground, by the hand of %s. The stone remembers, and so do we.",
+    "I fell on this ground, by the hand of %s. I have come back to stand where I fell." }, -- the third is for a leader who is the one who fell
+  { "S", "Where one of us falls, two shall stand.", "Then stand, and I will stand with you." },
+  { "L", "The ground is clean. Let it hear again what we have sworn." },
+  { "S", "Let it hear us both." },
+}
+-- Rites of call and response the Order starts with: { call, response }. The High Clerist writes more in game.
+R.LITURGIES = {
+  { key = "battle", name = "Before Battle", lines = {
+    { "Who holds the road?", "We hold it!" },
+    { "Who stands when the lamps go out?", "We stand!" },
+    { "What do we owe the one who falls beside us?", "To stand where they stood!" },
+    { "What do we owe the foe who yields?", "Mercy, and the road home!" },
+    { "Then who will walk it with me?", "We will walk it!" },
+  } },
+  { key = "remember", name = "The Remembrance", lines = {
+    { "For those who fell upon the road this week.", "We remember them." },
+    { "For those who stood over them until they rose.", "We thank them." },
+    { "For those whose names we never learned.", "The road knows them." },
+    { "Saint Mara, who walked it first, walk it with us now.", "Walk with us." },
+  } },
+}
 
 -- Declarations (Gadrick's): standing at a consecrated shrine (active, not desecrated), a member swears
 -- before the Order that an honorable foe will fall by their hand within R.DECLARE_MINUTES. Kept, it is
@@ -451,6 +521,105 @@ R.AUTO_EPITHETS = {
   { src = "defended", text = "Shield of the Road", min = 3, desc = "most travellers defended" },
   { src = "worthy", text = "the Worthy", min = 2, desc = "most Worthy Foes defeated" },
 }
+
+-- The Roll of Honor (Honor.lua). Honor only: a title earns nothing.
+--   src    the deed counted, or a list of them; "zone:<name>" counts kills there; "fallen" counts deaths to the Horde
+--   min    the least that can hold the title
+R.HONORS = {
+  { key = "avenger", text = "the Avenger", src = "debt", min = 3, desc = "Blood Debts settled" },
+  { key = "watchful", text = "the Watchful", src = "vigilkept", min = 3, desc = "vigils kept" },
+  { key = "shield", text = "Shield of the Road", src = "defended", min = 3, desc = "travellers defended" },
+  { key = "worthy", text = "the Worthy", src = "worthy", min = 2, desc = "Worthy Foes defeated" },
+  { key = "merciful", text = "the Merciful", src = "yielded", min = 2, desc = "yielded foes spared" },
+  { key = "lamplighter", text = "the Lamplighter", src = "lit", min = 3, desc = "shrines lit" },
+  { key = "restorer", text = "the Restorer", src = "restored", min = 2, desc = "shrines cleansed" },
+  { key = "raiser", text = "the Raiser", src = "raised", min = 3, desc = "fallen guildmates raised" },
+  { key = "openhand", text = "the Open Hand", src = "equipped", min = 2, desc = "Pilgrims equipped" },
+  { key = "shepherd", text = "the Shepherd", src = "lowbied", min = 3, desc = "half hours riding with lower-level members" },
+  { key = "oathkeeper", text = "Oathkeeper", src = "vowdays", min = 7, desc = "days under a kept vow" },
+  { key = "outnumbered", text = "the Outnumbered", src = "outnumbered", min = 3, desc = "fights won against the odds" },
+  { key = "truespoken", text = "True-Spoken", src = "declared", min = 2, desc = "declarations kept" },
+  { key = "bellanswerer", text = "Bell-Answerer", src = { "muster", "moot", "feast", "vigil" }, min = 3, desc = "calls attended" },
+  { key = "samaritan", text = "the Samaritan", src = "healed", min = 5, desc = "travellers healed or blessed" },
+  { key = "prayerful", text = "the Prayerful", src = "prayed", min = 3, desc = "hours of prayer kept" },
+  { key = "tither", text = "the Tither", src = "tithed", min = 2, desc = "tithes given" },
+  { key = "span", text = "Warden of the Span", src = "zone:Wetlands", min = 5, desc = "kills in the Wetlands" },
+  { key = "hillsbrad", text = "Hammer of Hillsbrad", src = "zone:Hillsbrad Foothills", min = 5, desc = "kills in Hillsbrad" },
+  { key = "inseparable", text = "the Inseparable", src = "sortied", min = 3, desc = "fights survived beside a shield-sibling", pair = true },
+  -- wry ones: held only by members who ask to be counted (The Roll of Honor, My titles)
+  { key = "buried", text = "the Often-Buried", src = "fallen", min = 3, desc = "deaths to the Horde", wry = true },
+  { key = "thirsty", text = "the Thirsty", src = "broke:temperance", min = 1, desc = "broken Vows of Temperance", wry = true },
+  { key = "tardy", text = "the Tardy", src = "brokenword", min = 1, desc = "calls answered, then missed", wry = true },
+  { key = "overconfident", text = "the Overconfident", src = "undeclared", min = 2, desc = "declarations failed", wry = true },
+  { key = "naked", text = "the Naked", src = "broke:tabard", min = 1, desc = "broken Vows of the Tabard", wry = true },
+  { key = "flightless", text = "Flightless", src = "broke:road", min = 1, desc = "flights taken under the Vow of the Road", wry = true },
+  { key = "spiritfriend", text = "Friend of the Spirit Healer", src = "spirited", min = 2, desc = "Spirit Healer visits with a healer near", wry = true },
+}
+R.HONOR = {}
+for _, h in ipairs(R.HONORS) do R.HONOR[h.key] = h end
+-- Earned once, kept for life.
+R.LAURELS = {
+  { key = "grailfinder", text = "Grail-Finder", desc = "brought the Grail home" },
+  { key = "pilgrimtrue", text = "the Pilgrim-True", desc = "earned every pilgrim's mark" },
+  { key = "silent", text = "the Silent", desc = "kept a 14-day Vow of Silence" },
+  { key = "barefoot", text = "the Barefoot", desc = "kept a 14-day Vow of Humility" },
+  { key = "redeemed", text = "the Redeemed", desc = "rose from Penitent to Exemplary" },
+  { key = "anathemasend", text = "Anathema's End", desc = "struck down an Anathema" },
+  { key = "ninesworn", text = "Nine-Sworn", desc = "kept each of the nine vows" },
+  { key = "swift", text = "the Swift Answer", desc = "settled a Blood Debt within ten minutes of the death" },
+  { key = "laststanding", text = "the Last Standing", desc = "won a fight after every grouped guildmate fell" },
+  { key = "godparent", text = "Godparent", desc = "sponsored three Pilgrims who rose in rank" },
+  { key = "firstlight", text = "the First Light", desc = "first to light a new shrine" },
+  { key = "twiceslain", text = "the Twice-Slain", desc = "slain twice by the same foe within an hour", wry = true },
+}
+R.LAUREL = {}
+for _, h in ipairs(R.LAURELS) do R.LAUREL[h.key] = h end
+R.SEASON_MONTHS = 3        -- "this season" on the Roll of Honor
+R.TALLY_WEEKS = 26         -- weekly tallies older than this are rolled into one
+
+-- Titles for the Horde (Honor.lua): given by what they do to the Order.
+R.FOE_TITLES = {
+  { key = "grail", text = "the Grail-Thief", min = 1, desc = "took the Grail" },
+  { key = "bridge", text = "the Bridge Troll", min = 3, top = true, desc = "slew the most members at the Thandol Span" },
+  { key = "pilgrims", text = "the Pilgrim-Eater", min = 3, top = true, desc = "slew the most Pilgrims" },
+  { key = "knights", text = "Knight's Bane", min = 3, top = true, desc = "slew the most Knights and officers" },
+  { key = "shrines", text = "the Shrine-Breaker", min = 2, top = true, desc = "desecrated the most shrines" },
+  { key = "unpaid", text = "the Unpaid", min = 2, top = true, desc = "owes the most Blood Debts" },
+  { key = "uninvited", text = "the Uninvited", min = 1, desc = "slew a member during a rite or a gathering" },
+  { key = "oldenemy", text = "the Old Enemy", min = 3, desc = "traded kills with the Order in three separate months" },
+  { key = "met", text = "the Often-Met", min = 5, top = true, desc = "slain by the Order most often" },
+  { key = "spared", text = "the Twice-Spared", min = 2, desc = "yielded and was spared twice" },
+  { key = "honorable", text = "the Honorable", min = 1, desc = "saluted a member and left them alive" },
+}
+R.BUTCHER_MIN = 3          -- "the Butcher of <zone>": most members slain there this month
+R.SHADOW_MIN = 5           -- "<name>'s Shadow": slew the same member this many times
+
+-- Grace is needed (not spent) for these. Officers have them all.
+R.UNLOCKS = {
+  { key = "rites", grace = 25, name = "Lead rites of call and response" },
+  { key = "signs", grace = 30, name = "Place road signs that last three days" },
+  { key = "verse", grace = 50, name = "Write a verse for a shrine (the High Clerist approves it)" },
+  { key = "squire", grace = 75, name = "Take a squire" },
+  { key = "question", grace = 100, name = "Propose a question for the next Moot" },
+}
+R.UNLOCK = {}
+for _, u in ipairs(R.UNLOCKS) do R.UNLOCK[u.key] = u end
+R.INTENTION_DAYS = 7
+R.HUNT_HOURS = 24
+R.BOUNTY_MAX = 15          -- the most a settled debt pays, whatever was pledged
+
+-- Floors: Grace fades no lower than this share of what a member's rank asks. Below the rank's own number
+-- they are wavering: no spending, sponsoring or bearing the Grail until they climb back.
+R.FLOOR_SHARE = 0.8
+R.PEACE_DAYS = 28          -- no one wavers this soon after a promotion
+R.WARN_DAYS = 14           -- "your light is dimming" this long before wavering
+R.LEAVE_DAYS = 28          -- the longest pilgrimage leave
+R.LEAVE_EVERY = 90         -- days between leaves (an officer may grant another)
+
+R.SIGN_DAYS = 1
+R.SIGN_DAYS_LONG = 3
+R.SIGN_YARDS = 60
+R.SIGNS_EACH = 3
 
 ----------------------------------------------------------------------
 -- The High Clerist's calls (Rule, Section IX): an officer presides, and members who target them answer.

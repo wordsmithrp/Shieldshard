@@ -9,7 +9,8 @@ Open it with the shield button on the minimap, or type `/shard` (also `/kotr`).
 Your rank, offices and standing, plus what you still need for the next rank and the next standing. Officers also see the Grace number.
 
 - **Take a vow:** pick one of the nine vows and a length (1, 3, 7 or 14 days).
-- **Confess:** confess a broken vow for the lighter penance.
+- **Confess:** confess a broken vow for the lighter penance. What you say goes to the Confessor alone, by whisper from your shard to theirs. The record every shard holds says only that you confessed, and the Book, "A penitent was heard." If the Confessor is offline your words wait with you.
+- **Pilgrimage:** one to four weeks away, with no reason asked. Your Grace doesn't fade and those weeks don't count against your standing. It ends on its date, when you press **I have returned**, or when you next earn Grace. One every three months; an officer can grant another, or enter one for you.
 - **Give a Token of Favor:** one a week, to any brother or sister.
 - **Click a vow** to give your account of a doubtful case, confess it, or mark your penance done.
 
@@ -50,7 +51,25 @@ Someone who earns about 10 Grace a week settles around 130. Someone who stops fa
 
 Ranks, standing and privileges (lighting shrines, carrying the Grail, sponsoring) all look at Grace as it stands now. Your record keeps every point you ever earned, and officers see both numbers. When a member's Grace fades below what their rank asks, the shard says so, and the Roll marks them "below rank" for officers. It never takes a rank away; that's the officers' call.
 
-**Grace floors.** The High Clerist can set a floor for any member, from their service record (**Grace floor**) or with `/shard floor 40 First Surname` (`/shard floor 0 First Surname` lifts it). Their Grace won't fade below it. A floor never gives Grace the member hasn't earned, and fresh sins still count against it: a member held at 60 who strikes a yielded foe drops to 52.
+**Floors.** Grace fades no lower than 80% of what your rank asks (12 for Sworn, 32 for Reeve, 64 for Knight and officers), and what you earn afterwards is added on top. The High Clerist can set a higher floor for anyone, from their service record or with `/shard floor 40 First Surname`. A floor never gives Grace that wasn't earned, and sins still count below it.
+
+**Wavering.** Below your rank's number you keep your rank, but can't spend Grace, stand sponsor or bear the Grail until you climb back. The shard warns you about two weeks before, and My Shard shows how long you have. No one wavers in their first four weeks at a new rank.
+
+## What Grace buys
+
+Offerings and unlocks are on **The Order** tab. You can only give what is above what your rank keeps. Absolution is never for sale, and no one hands Grace to another.
+
+| Offering | Grace | |
+|---|---|---|
+| Shrine intention | 5 | Your words at a shrine for a week |
+| Surety | 5 | Vouch for a penitent; returned when they are absolved |
+| The Hunt | 10 | Every shard cries out for a day when that foe is seen |
+| Endow a feast | 10 | Everyone credited with coming earns 1 more |
+| Make an epithet your own | 15 | "the Lamplighter of Menethil" |
+| Bounty | 1 to 5 | On a Blood Debt; whoever pays it collects, 15 at most. Returned if the debt is released |
+| The common chest | any | Toward a goal the High Clerist sets. It never fades |
+
+These need Grace but don't spend it: leading rites (25), signs that last three days (30), offering a verse (50), a squire (75), proposing a question for the Moot (100). Officers have them all.
 
 ## Standing
 
@@ -71,7 +90,8 @@ One great night of keeping the road counts as one good week, so it can't make an
 Lists the Anathemas, this week's Blood Debts and the chronicle.
 
 - **Anathema:** only the High Clerist declares or lifts one, against a player or a whole guild. You get an alert with a horn when one comes into view, the sighting goes to the guild, and their tooltip shows it. Slaying one earns Grace.
-- **Blood Debt:** when the Horde slays you, the shard names your slayer: your target, or the last Horde player seen targeting you. If it can't tell, use **Name my slayer** or `/shard debt First Surname`. The debt stands for a day, and whoever settles it with a kill earns Grace.
+- **Blood Debt:** when the Horde slays you in the open world, the shard names your slayer and offers **Declare a Blood Debt**. Nothing is written unless you press it, and you have a day to decide. If the shard couldn't tell who it was, name them: `/shard debt First Surname`. A debt stands until it is **settled** (one kill pays one debt, the oldest first), **released** by the Confessor when you ask to lay it down, or **struck** by the Inquisitor as false. After a month it is an Old Debt.
+- **The road this week:** every honorable kill in the open world and every fall to the Horde, by zone. A kill several of you shared counts once.
 
 ## Wayshrines
 
@@ -80,10 +100,12 @@ The eleven shrines from the Rule. Each one needs placing once: an officer stands
 - **New shrines:** the High Clerist presses **New shrine**, names it, and it's made where they stand, active at once. Officers can move it later, but only the High Clerist makes or takes down shrines.
 - **Taking one down:** the High Clerist presses **Take down** in a shrine's window. A shrine made in game is gone for good; one of the Rule's is only set aside, and comes back with **New shrine** and its exact name.
 
-- **Keep vigil:** stand at an active shrine and press **Keep vigil here** (or `/shard vigil`). Stay within 40 yards for 15 minutes. Leaving or dying breaks the vigil. The Shrines tab tells you what a vigil where you stand will do.
-- **Lighting:** a kept vigil earns Grace; then the Oath window opens, and the shrine lights only when you speak the Oath there, line by line to "May it be so", within 10 minutes and without leaving it. Free for any member not under penance. Closed the window? `/shard vigil` at the shrine opens it again. Under the Vow of Silence the Oath is prayed as emotes, and still counts. The Grail's bearer lights one in half the time. A Penitent is warned when they kneel that their vigil won't light it. The light fades after a week.
-- **Desecration:** a member slain by the Horde at an active shrine desecrates it, and the guild is alerted. It stays dark until reconsecrated.
-- **Reconsecration:** an offering of 10 Grace. Any member not under penance with the Grace can do it by keeping vigil at the desecrated shrine; an officer can also press **Reconsecrate** in the shrine's window. Either way the offering comes from whoever does it, and the shrine is lit again. An offering lowers your Grace but isn't a sin: it never spoils a good week. (Shards older than 0.14.0 keep showing a shrine desecrated until an officer's rite.)
+- **Its lore:** the first time you come near an active shrine each day, it speaks: the lore the High Clerist wrote for it, the intentions set there, and a button to begin its rite.
+- **The Rite of Lighting:** one member, 19 presses, about three minutes: the shrine's three verses, the Oath, the lamp, "May it be so," and "For the Knights of the Road!" in a yell. Each line unlocks 10 seconds after the last (5 for the Grail's bearer). The shrine lights on the cry, and fades after a week.
+- **Desecration:** a member slain by the Horde at an active shrine desecrates it, and the guild is alerted.
+- **The Rite of Cleansing:** it takes two. The leader begins, and everyone near with the shard is asked to stand as second. They trade 24 lines in about four minutes, and each gives 5 Grace.
+- Leaving the shrine or dying breaks a rite. A fight hides the window and keeps your place. Under the Vow of Silence every line is an emote.
+- **Writing for them:** the High Clerist clicks a shrine for **Write lore** and **Write verses**.
 - **On the map:** the season's shrines show on the world map: gold when lit, grey when dark, red when desecrated. Officers also see resting shrines, faintly. Hover for the state; with TomTom installed, click for a waypoint. If none show, open the map and type `/shard pins`: it says what the shard sees.
 
 ## Declarations
@@ -98,8 +120,8 @@ Standing at a consecrated shrine (active and not desecrated), press **Declare** 
 Officers manage both through **Officer actions** in the Book of the Road.
 
 - **Worthy Foes:** officers enter names on the Roll of Worthy Foes or strike them from it. Defeating a Worthy Foe earns Grace and shows "Worthy Foe" on their tooltip.
-- **The Grail:** officers and the Grail-Keeper give it to a bearer with 40 Grace who isn't under penance.
-  - **Bearing it:** each hour carried in the open world (not in an instance, a city or an inn) earns the bearer 1 Grace, three times a week at most. The bearer lights shrines with a half-length vigil.
+- **The Grail:** officers and the Grail-Keeper give it to a bearer with 40 Grace who is Faithful or higher.
+  - **Bearing it:** each hour carried in the open world (not in an instance, a city or an inn) earns the bearer 1 Grace, three times a week at most. For the bearer, the lines of the Rite of Lighting come twice as fast.
   - **Losing it:** if the Horde slays the bearer in the open world, the Grail is lost to the slayer (if the shard didn't see who, name them within an hour with `/shard debt First Surname`), and the whole Order suffers until it's home: every deed's Grace counts half, every shrine goes dark and none can be lit, and no one may declare. The whole guild is alerted, at every login too, and the slayer's tooltip and sightings say they carry it.
   - **Recovering it:** two ways.
     - **Slay the taker:** whoever slays them (by their hand, or in that fight) brings it home.
@@ -148,16 +170,23 @@ Each of these earns Grace with no officer involved, within the weekly caps in `R
 
 **In devotion**
 - **Tithing:** gold mailed to whoever holds the Almoner office.
-- **The hours of prayer:** `/pray` or `/kneel` during Vespers (18:00) or Compline (21:00) server time, at a wayshrine, the Cathedral, the Hall of Mysteries, Northshire Abbey or Light's Hope.
+- **The hours of prayer:** the Oath spoken to its end during Vespers (18:00) or Compline (21:00) server time, at a wayshrine, the Cathedral, the Hall of Mysteries, Northshire Abbey or Light's Hope.
 
 **In fellowship**
 - **Attendance:** 30 minutes after an officer's muster, Vigil Night or feast, the caller's shard credits everyone grouped with them or in their zone. A roll call closed within six hours of a moot credits the moot to everyone present. The **Credit attendance** button still works when the caller isn't an officer or was offline.
 
-## The hours of prayer
+## Rites
 
-At Vespers (18:00) and Compline (21:00), server time, the church bells ring twice and a prayer window shows the Oath. The first click kneels and says the first line in `/say`; each click after says the next line, and the last click says "May it be so." Kneeling at a wayshrine or holy place during the hour keeps the hours of prayer.
+At Vespers (18:00) and Compline (21:00), server time, the church bells ring and a window opens on the Oath: kneel, twelve lines, "May it be so," and the cry, one press each and 10 seconds apart. Finishing it at a wayshrine or holy place keeps the hour. `/shard pray` opens it any time.
 
-The game lets an addon speak aloud out in the world only on the player's own click, so each line is one click. Under the Vow of Silence the lines become emotes ("Gorm silently prays: ..."), so the vow holds. The window hides when a fight starts and returns when it ends. `/shard pray` opens it any time, and the Oath dialog has a **Speak it aloud** button for swearing or renewing. Settings can turn the bells off.
+The game lets an addon speak aloud in the world only on the player's own press, so every line is a press and no one speaks for another.
+
+**Call and response** (The Order tab): lead a rite and everyone near with the shard is asked to answer. You call, their button lights with the response, and your next call unlocks after 10 seconds whether or not all have answered. The Book names who led and who answered. The High Clerist writes new rites in game, one call to a line: `Who holds the road? / We hold it!`
+
+## Relics and road signs
+
+- **Relics:** an officer enters one in the Order's keeping, or a member leaves one to the Order. Each keeps its history for good: every bearer, their deeds with it, and a scar for each time they fell. A relic is never lost to the Horde. Its bearer can pass it on, with a word for the next.
+- **Road signs:** `/shard sign Horde at the bridge` leaves a note where you stand. Guildmates see it when they come near. It fades after a day.
 
 ## Sounds
 
@@ -177,11 +206,7 @@ My Shard and each member's record on the Roll now show the following.
 - **Bonds:** the **Bonds** button on My Shard.
   - **Shield-sibling:** the bond holds once both of you name each other. Coming through a fight that had an honorable kill, with your shield-sibling alive beside you, earns Grace.
   - **Sponsor:** a member with 15 Grace who isn't under penance can stand sponsor for an unsponsored Pilgrim. Officers can also assign one with **Assign a sponsor** in a Pilgrim's Service Record. When that Pilgrim rises in rank, the sponsor earns Grace.
-- **Epithets:** officers award them from a member's record ("the Unbroken"). Four are automatic and move to whoever leads in that deed:
-  - **the Avenger:** Blood Debts settled.
-  - **the Watchful:** vigils kept.
-  - **Shield of the Road:** travellers defended.
-  - **the Worthy:** Worthy Foes defeated.
+- **Epithets:** officers award them from a member's record ("the Unbroken"). The rest are on the Roll of Honor.
 - **Pilgrim's marks:** earned by standing at the holy shrines once officers place them: Northshire Abbey, the Cathedral, Southshore, Refuge Pointe, Chillwind Camp and Uther's Tomb. Each mark earns Grace, and all six complete the marks needed for Knight-Clerist.
 
 ## The High Clerist's calls
@@ -211,9 +236,19 @@ The full record also shows:
 
 Other members see only your rank, standing, chapter, bonds, epithets and offices, as the Rule promises.
 
+## The Roll of Honor
+
+Honor only: nothing here earns Grace or opens a door.
+
+- **Titles** go to whoever leads in a deed this season, and the Order hears when one changes hands. A tie leaves it where it was. Boards show the season, the month and all time, and past holders are kept.
+- **Laurels** are earned once and kept.
+- **Wry titles** (the Often-Buried, the Tardy) count only those who ask for them, under **My titles**.
+- **The Horde** get names too, from what they do to the Order: the Bridge Troll, the Butcher of Hillsbrad, Gorm's Shadow. They show on tooltips for the guild alone. Officers can rename or strike them.
+- Deeds are counted in full here, past the weekly Grace cap.
+
 ## The Roll
 
-Every member's rank, standing, vows held and whether they're ready for the next rank. Click a name to see their service record. Officers also see the Grace ledger there, and can record deeds and sins and mark rites passed.
+Every member's rank, standing, vows held and whether they're ready for the next rank. Who is on pilgrimage, and until when. Click a name to see their service record. Officers also see who is wavering, each member's last good week, and the Grace ledger there, and can record deeds and sins and mark rites passed.
 
 ## Inquisitor
 
@@ -277,7 +312,7 @@ A warlock, or any member whose craft is suspect to the Church, keeps one standin
 ## Keeping the record small
 
 - **Monthly ledgers:** about four weeks after a month ends, the High Clerist's shard rolls each member's deeds for that month into one ledger line ("November 2026: 34 Grace; war 12, service 8, devotion 6"). Every shard then lets the single deeds go. Grace totals and epithet counts don't change. Vows are kept as they are.
-- **The Book** keeps about six months in game. Older history lives in the Discord posts. Calls and answers are let go after three months.
+- **The Book** keeps about six months in game. Older history lives in the Discord posts. Relics keep theirs for good. Calls and answers are let go after three months.
 - **Sync week by week:** guildmates compare their records one week at a time and trade only the weeks that differ, in pieces small enough for the game's message limits.
 - **Grace is cached:** worked out once and reused until a record that bears on it changes.
 

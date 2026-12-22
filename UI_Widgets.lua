@@ -245,6 +245,7 @@ function UI.Form(spec)
     d:Mark()
     y = y + 10 + d.list:GetHeight()
   else
+    d.list:SetRows({}) -- nothing left over from the last question
     d.list:Hide()
   end
   if spec.input ~= nil then

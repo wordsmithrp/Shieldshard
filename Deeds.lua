@@ -24,8 +24,14 @@ function Deeds.OnEmote(text, sender)
   if type(text) ~= "string" or ns.IsSecret(text) or type(sender) ~= "string" or ns.IsSecret(sender) then return end
   local who = ns.Name(sender)
   local me = ns.PlayerName()
-  if ns.SameName(who, me) then return Deeds.OnMyEmote(text) end
+  if ns.SameName(who, me) then return end
   local t = text:lower()
+  -- a foe who salutes: kept if they let me live (Honor.lua)
+  if t:find("you", 1, true) and (t:find("salute", 1, true) or t:find("bows", 1, true)) then
+    local f = ns.War.Foe(who)
+    if f and f.hostile then ns.Fire("FOE_SALUTES", f.name) end
+    return
+  end
   if not t:find("before you", 1, true) then return end
   if not (t:find("kneel", 1, true) or t:find("surrender", 1, true)) then return end
   local foe = ns.War.Foe(who)
@@ -56,6 +62,7 @@ function Deeds.TickYield()
       if not ns.char.spared[k] or t - ns.char.spared[k] > 86400 then
         ns.char.spared[k] = t
         ns.Grace.Earn("yielded", k, name)
+        ns.Data.Put("regard", ns.NewId(), { who = ns.PlayerName(), foe = name, kind = "spared", at = t })
         ns.Print("You spared " .. name .. ", who yielded. Mercy is the knight's mark.")
         ns.Data.Chronicle("mercy", ns.PlayerName() .. " spared " .. name .. ", who yielded" .. (y.zone ~= "" and (" in " .. y.zone) or "") .. ".")
       end
@@ -97,15 +104,6 @@ function Deeds.OnKill(name, honorable, mine, foe)
   end
   -- the road
   if R.ROAD_ZONES[zone] then ns.Grace.Earn("road", zone, zone) end
-end
-
--- This week's road: { [zone] = kills }
-function Deeds.RoadThisWeek()
-  local wk, out = ns.Week(), {}
-  for _, d in ns.Data.Each("grace") do
-    if d.src == "road" and ns.Week(d.at) == wk and d.ref then out[d.ref] = (out[d.ref] or 0) + 1 end
-  end
-  return out
 end
 
 ----------------------------------------------------------------------
@@ -202,7 +200,7 @@ function Deeds.OnMailSent()
 end
 
 ----------------------------------------------------------------------
--- The hours of prayer: /pray or /kneel at a shrine or holy place during Vespers or Compline
+-- The hours of prayer: the Oath, spoken to its end at a shrine or holy place during Vespers or Compline
 ----------------------------------------------------------------------
 function Deeds.CurrentHour()
   local h = GetGameTime and GetGameTime() or tonumber(date("%H"))
@@ -222,11 +220,12 @@ local function atHolyPlace()
   return false
 end
 
-function Deeds.OnMyEmote(text)
-  local t = text:lower()
-  if not (t:find("pray", 1, true) or t:find("kneel", 1, true)) then return end
-  local hour = Deeds.CurrentHour()
-  if not hour or not atHolyPlace() or not ready() then return end
+Deeds.AtHolyPlace = atHolyPlace
+
+-- The hours are kept by finishing the Oath at a shrine or holy place (Rites.lua), once an hour of prayer.
+function Deeds.KeepHour(hour)
+  if not ready() then return end
+  if not atHolyPlace() then ns.Print("You kept " .. hour.name .. " upon the road. At a wayshrine or a holy place it is counted.") return end
   ns.char.prayed = ns.char.prayed or {}
   local k = date("%Y-%m-%d") .. hour.name
   if ns.char.prayed[k] then return end

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.23.0
+
+**Rites**
+- Shrines speak: lore the High Clerist writes in game, shown on a member's first approach each day.
+- The Oath is the vigil. The Rite of Lighting (three verses, the Oath, the lamp) replaces the 15-minute wait. Lines unlock 10 seconds apart and end with "May it be so" and the cry.
+- The Rite of Cleansing takes two members, and 5 Grace from each. The officers' one-click Reconsecrate is gone.
+- Vespers and Compline work the same way, and are kept by finishing the Oath. A bare /kneel no longer counts.
+- Call and response, with rites the High Clerist can write.
+
+**War**
+- Blood Debts are declared by the fallen, and stand until settled, released or struck.
+- Every world PvP kill and every fall is counted by zone, each kill once.
+- The Grail's bearer must be Faithful or higher.
+
+**Grace**
+- Automatic floors at 80% of rank, wavering, warnings, a month's peace after promotion, and pilgrimage leave.
+- Offerings, unlocks and the common chest.
+
+**The Order**
+- The Roll of Honor: 27 titles, 12 laurels, and names for the Horde.
+- Relics with their own history, road signs, squires, and the Confessor's seal.
+
+**Fixed**
+- Two members who broke their word for the same call are both marked, not only the first.
+- The Roll opens at once in a large guild.
+- A malformed record from another shard is turned away, and can't break a page.
+
 ## 0.22.0
 
 Fixes only.

@@ -160,29 +160,49 @@ end
 ----------------------------------------------------------------------
 -- Blood Debts
 ----------------------------------------------------------------------
-function War.OpenDebts()
-  local list, t = {}, ns.Now()
-  for key, d in ns.Data.Each("debts") do
-    if t - (d.at or 0) < R.DEBT_HOURS * 3600 and not ns.Grace.Settled("debt", key) then
-      list[#list + 1] = { key = key, d = d }
-    end
+-- A debt is declared by the one who fell, and stands until it ends: settled by a kill, released by the
+-- Confessor (only when the fallen asks), or struck by the Inquisitor (a false one). The ending is a row of its
+-- own ("debtends", same key). Debts from before 0.23.0 were written at death and lapsed after a day.
+local function endOf(key, d)
+  local e = ns.Data.Get("debtends", key)
+  if e then return e.how, e.by, e end
+  if not d.declared then
+    local settled, by = ns.Grace.Settled("debt", key)
+    if settled then return "settled", by end
+    if ns.Now() - (d.at or 0) >= R.DEBT_HOURS * 3600 then return "lapsed" end
   end
-  table.sort(list, function(a, b) return (a.d.at or 0) > (b.d.at or 0) end)
+end
+War.DebtEnd = endOf
+
+local debtCache
+ns.On("DATA_CHANGED", function(coll) if coll == nil or coll == "debts" or coll == "debtends" or coll == "grace" then debtCache = nil end end)
+
+-- Open debts, the oldest first.
+function War.OpenDebts()
+  if debtCache and ns.Now() - debtCache.at < 30 then return debtCache.list end
+  local list = {}
+  for key, d in ns.Data.Each("debts") do
+    if not endOf(key, d) then list[#list + 1] = { key = key, d = d } end
+  end
+  table.sort(list, function(a, b) if a.d.at ~= b.d.at then return (a.d.at or 0) < (b.d.at or 0) end return a.key < b.key end)
+  debtCache = { at = ns.Now(), list = list }
   return list
 end
 
+-- Every open debt, and those that ended or were written lately, newest first.
 function War.RecentDebts(days)
   local list, t = {}, ns.Now()
   for key, d in ns.Data.Each("debts") do
-    if t - (d.at or 0) < (days or 7) * 86400 then
-      local settled, by = ns.Grace.Settled("debt", key)
-      list[#list + 1] = { key = key, d = d, settled = settled, by = by, expired = t - (d.at or 0) >= R.DEBT_HOURS * 3600 }
+    local how, by, e = endOf(key, d)
+    if not how or t - (e and e.at or d.at or 0) < (days or 7) * 86400 then
+      list[#list + 1] = { key = key, d = d, how = how, by = by, reason = e and e.reason }
     end
   end
   table.sort(list, function(a, b) return (a.d.at or 0) > (b.d.at or 0) end)
   return list
 end
 
+-- The oldest open debt a foe owes: one kill pays one debt.
 function War.DebtFor(name)
   for _, e in ipairs(War.OpenDebts()) do
     if ns.SameName(e.d.slayer, name) then return e.key, e.d end
@@ -190,36 +210,108 @@ function War.DebtFor(name)
   return nil
 end
 
-local function declareDebt(slayer, how)
+function War.IsOldDebt(d) return ns.Now() - (d.at or 0) >= R.OLD_DEBT_DAYS * 86400 end
+
+local function declareDebt(slayer, how, fell)
   slayer = ns.Name(slayer)
-  if slayer == "" or ns.IsGuildmate(slayer) then return false end
+  if slayer == "" or ns.IsGuildmate(slayer) then return false, "A Blood Debt is owed by a foe, not a guildmate." end
   local me = ns.PlayerName()
   -- one open debt per slayer per victim
   for _, e in ipairs(War.OpenDebts()) do
-    if ns.SameName(e.d.slayer, slayer) and ns.SameName(e.d.victim, me) then return false end
+    if ns.SameName(e.d.slayer, slayer) and ns.SameName(e.d.victim, me) then return false, slayer .. " already owes you a Blood Debt." end
   end
   local foe = War.Foe(slayer)
-  local ok = ns.Data.Put("debts", ns.NewId(), { victim = me, slayer = slayer, zone = zone(), at = ns.Now(),
-    level = foe and foe.level, guild = foe and foe.guild, how = how })
-  if ok then
-    ns.Announce("Blood Debt: " .. slayer .. " slew you. The Order will answer for a day.", 0.9, 0.25, 0.2, "dark")
-  end
+  local ok = ns.Data.Put("debts", ns.NewId(), { victim = me, slayer = slayer, zone = fell and fell.zone or zone(), at = ns.Now(),
+    fell = fell and fell.at or nil, level = foe and foe.level, guild = foe and foe.guild, how = how, declared = true })
+  if not ok then return false, "The shard would not write it." end
+  ns.Announce("You declare a Blood Debt on " .. slayer .. ". It stands until it is paid.", 0.9, 0.25, 0.2, "dark")
+  ns.Data.Chronicle("debt", me .. " declared a Blood Debt on " .. slayer .. ", who slew them in " .. tostring(fell and fell.zone or zone()) .. ".")
+  return true
+end
+
+-- The last time the Horde slew me, while it can still be declared: { slayer or nil, zone, at }
+function War.DebtOffer()
+  local o = ns.char.debtOffer
+  if o and not o.done and ns.Now() - o.at < R.DEBT_HOURS * 3600 then return o end
+end
+function War.DeclineDebt() if ns.char.debtOffer then ns.char.debtOffer.done = true end end
+
+local function endDebt(key, how, reason)
+  return ns.Data.Put("debtends", key, { how = how, by = ns.PlayerName(), at = ns.Now(), reason = reason })
+end
+
+-- The fallen asks the Confessor to release their debt.
+function War.AskRelease(key)
+  local d = ns.Data.Get("debts", key)
+  if not d or not ns.SameName(d.victim, ns.PlayerName()) then return false, "Only the one who fell can ask." end
+  if endOf(key, d) then return false, "That debt has ended." end
+  local c = {}
+  for k, v in pairs(d) do c[k] = v end
+  c.ask = true
+  return ns.Data.Put("debts", key, c)
+end
+
+function War.MayRelease(d)
+  local me = ns.PlayerName()
+  if ns.IsHighClerist(me) then return true end
+  if not ns.IsConfessor(me) then return false, "The Confessor releases Blood Debts." end
+  if not d.ask then return false, "The Confessor releases a debt only when the one who fell asks." end
+  return true
+end
+function War.ReleaseDebt(key)
+  local d = ns.Data.Get("debts", key)
+  if not d or endOf(key, d) then return false, "That debt has ended." end
+  local ok, why = War.MayRelease(d)
+  if not ok then return false, why end
+  ok = endDebt(key, "released")
+  if ok then ns.Data.Chronicle("debt", ns.Name(d.victim) .. " laid down their Blood Debt on " .. d.slayer .. ", and it was released by " .. ns.PlayerName() .. ".") end
+  return ok
+end
+
+function War.MayStrike()
+  local me = ns.PlayerName()
+  return ns.IsHighClerist(me) or ns.Data.HoldsOffice(me, "chaplain")
+end
+function War.StrikeDebt(key, reason)
+  local d = ns.Data.Get("debts", key)
+  if not d or endOf(key, d) then return false, "That debt has ended." end
+  if not War.MayStrike() then return false, "The Inquisitor strikes a false debt." end
+  reason = ns.Clean(reason or "", 120)
+  if reason == "" then return false, "Say why the debt is false." end
+  local ok = endDebt(key, "struck", reason)
+  if ok then ns.Data.Chronicle("debt", "The Blood Debt of " .. ns.Name(d.victim) .. " on " .. d.slayer .. " was struck by " .. ns.PlayerName() .. ": " .. reason) end
   return ok
 end
 
 -- "/shard debt First Surname": name the slayer yourself when the shard could not tell.
 function War.DeclareDebtByHand(name)
   name = ns.Trim(name or "")
+  local offer = War.DebtOffer()
   if name == "" then
     local f = War.LastAttacker(120)
-    if f then name = f.name else ns.Print("Name your slayer: /shard debt First Surname"); return end
+    name = offer and offer.slayer or f and f.name or ""
+    if name == "" then return false, "Name your slayer: /shard debt First Surname" end
   end
-  -- I fell bearing the Grail to someone the shard didn't see: they have it
+  name = ns.Name(name)
+  War.NameSlayer(name)
+  local ok, why = declareDebt(name, "named", offer)
+  if ok then War.DeclineDebt() end
+  return ok, why
+end
+
+-- The shard didn't see who slew me; now it knows. The death is recorded, and the Grail goes with the name.
+function War.NameSlayer(name)
+  if name == "" or ns.IsGuildmate(name) then return false end
+  local offer = War.DebtOffer()
+  if offer and not offer.slayer then
+    offer.slayer = name
+    ns.Fire("SLAIN", name, offer)
+  end
   local spot = ns.char.grailFall
-  if spot and ns.Now() - spot.at < R.GRAIL_NAME_MINUTES * 60 and not ns.IsGuildmate(name) then
-    if loseRelic(ns.Name(name), spot) then ns.char.grailFall = nil end
+  if spot and ns.Now() - spot.at < R.GRAIL_NAME_MINUTES * 60 then
+    if loseRelic(name, spot) then ns.char.grailFall = nil end
   end
-  if not declareDebt(name, "named") then ns.Print("No Blood Debt written (a guildmate, or a debt already stands).") end
+  return true
 end
 
 -- The Horde player most recently seen targeting me within `secs`.
@@ -233,6 +325,11 @@ end
 
 -- I died. The slayer is the Horde player I was fighting: my own target if it was one, otherwise the last
 -- one seen targeting me.
+function War.InWorld()
+  if not IsInInstance then return true end
+  local ok, inst = pcall(IsInInstance)
+  return not (ok and inst == true)
+end
 function War.OnMyDeath()
   local f
   if UnitExists("target") and UnitIsPlayer("target") then
@@ -245,23 +342,31 @@ function War.OnMyDeath()
   local bearing = rel.state == "borne" and ns.SameName(rel.bearer, ns.PlayerName())
   ns.char.grailFall = nil
   -- not in battlegrounds or dungeons: the Grail is carried in the open world
-  if bearing and IsInInstance then
-    local ok, inst = pcall(IsInInstance)
-    if ok and inst == true then bearing = false end
-  end
+  local world = War.InWorld()
+  if not world then bearing = false end
   if bearing then
     if f then loseRelic(f.name, fallSpot())
     else ns.char.grailFall = fallSpot() end -- taken once the slayer is named
   end
+  local spot = fallSpot()
+  spot.slayer, spot.sub = f and f.name or nil, GetSubZoneText and GetSubZoneText() or ""
+  spot.grail = bearing or nil
+  spot.rite = ns.Rites and ns.Rites.Active() and true or nil
+  -- a debt is mine to declare, not the shard's: it only offers (never in battlegrounds or dungeons)
+  if world then ns.char.debtOffer = spot end
   if f then
-    declareDebt(f.name, "seen")
+    if world then
+      ns.Fire("SLAIN", f.name, spot)
+      if ns.UI and ns.UI.OfferDebt then ns.UI.OfferDebt(spot) end
+    end
   elseif bearing then
     ns.Announce("You fell bearing the Grail, and the shard didn't see who slew you.", 1, 0.6, 0.3, "warn")
     ns.Print("If the Horde slew you, they took it. Name them: /shard debt First Surname. If a beast did, you bear it still.")
   else
-    ns.Print("If the Horde slew you, name your slayer for a Blood Debt: /shard debt First Surname")
+    if world then ns.Print("If the Horde slew you, you may name your slayer and declare a Blood Debt: /shard debt First Surname") end
   end
-  if f and ns.Shrines then ns.Shrines.OnSlain(f.name) elseif ns.Shrines and ns.Shrines.vigil then ns.Shrines.StopVigil("you fell") end
+  if ns.Rites then ns.Rites.Break("you fell") end
+  if f and world and ns.Shrines then ns.Shrines.OnSlain(f.name) end
 end
 
 ----------------------------------------------------------------------
@@ -314,7 +419,10 @@ end
 
 function War.CanBear(name)
   if ns.Vows.IsPenitent(name) then return false, ns.Name(name) .. " is under penance." end
+  if ns.Grace.BelowRank(name) then return false, ns.Name(name) .. "'s light wavers." end
   if ns.Grace.Compute(name).total < R.RELIC_GRACE then return false, ns.Name(name) .. " lacks the Grace to carry the Grail." end
+  if not ns.Grace.StandingTier(ns.Grace.Standing(name)) then return false, ns.Name(name) .. " must be Faithful or higher to carry the Grail." end
+  if ns.Grace.OnLeave(name) then return false, ns.Name(name) .. " is on pilgrimage." end
   return true
 end
 
@@ -399,7 +507,9 @@ function War.OnKill(name, honorable, mine)
   -- a Blood Debt on them is settled
   local dkey, dd = War.DebtFor(full)
   if dkey and credited then
+    endDebt(dkey, "settled")
     ns.Grace.Earn("debt", dkey, "for " .. ns.Name(dd.victim))
+    ns.Fire("DEBT_SETTLED", dkey, dd, full)
     ns.Announce("Blood Debt settled: " .. full .. " has paid for " .. ns.Name(dd.victim) .. ".", 0.95, 0.8, 0.4, "bell")
     ns.Data.Chronicle("debt", ns.PlayerName() .. " settled the Blood Debt of " .. ns.Name(dd.victim) .. " on " .. full .. " in " .. zone() .. ".")
   end
@@ -678,7 +788,8 @@ local function alert(foe)
   local akey, ad = War.AnathemaFor(foe.name, foe.guild)
   local dkey, dd = War.DebtFor(foe.name)
   local taker = relicTaker(foe.name)
-  if not akey and not dkey and not taker then return end
+  local hunt = ns.Treasury and ns.Treasury.HuntFor(foe.name)
+  if not akey and not dkey and not taker and not hunt then return end
   local t = ns.Now()
   if alerted[foe.name] and t - alerted[foe.name] < 30 * 60 then return end
   alerted[foe.name] = t
@@ -686,8 +797,10 @@ local function alert(foe)
     ns.Announce("The GRAIL is near! " .. foe.name .. " carries it.", 1, 0.25, 0.2, "horn")
   elseif akey and ns.settings.anathemaAlerts then
     ns.Announce("ANATHEMA: " .. foe.name .. (foe.guild and (" <" .. foe.guild .. ">") or "") .. " is near!", 1, 0.25, 0.2, "horn")
+  elseif hunt then
+    ns.Announce("THE HUNT: " .. foe.name .. " is near! " .. ns.Short(hunt.who) .. " called it.", 1, 0.35, 0.2, "horn")
   elseif dkey and ns.settings.debtAlerts then
-    ns.Announce("Blood Debt: " .. foe.name .. " owes for " .. ns.Name(dd.victim) .. ". They are near.", 1, 0.4, 0.25, "horn")
+    ns.Announce((War.IsOldDebt(dd) and "An OLD DEBT: " or "Blood Debt: ") .. foe.name .. " owes for " .. ns.Name(dd.victim) .. ". They are near.", 1, 0.4, 0.25, "horn")
   end
   ns.Comm.Sighting(foe.name, zone())
 end
@@ -731,7 +844,10 @@ ns.RegisterEvent("PLAYER_LOGIN", function()
     if relicTaker(f.name) then tt:AddLine("Carries the Order's Grail", 1, 0.25, 0.2) end
     if War.WorthyFor(f.name) then tt:AddLine("Worthy Foe", 0.95, 0.85, 0.5) end
     local dkey, dd = War.DebtFor(f.name)
-    if dkey then tt:AddLine("Blood Debt: slew " .. ns.Name(dd.victim) .. " (" .. ns.Ago(dd.at) .. ")", 1, 0.45, 0.3, true) end
+    local title = ns.Honor and ns.Honor.FoeTitle(f.name)
+    if title then tt:AddLine(title, 0.9, 0.55, 0.4) end
+    if ns.Treasury and ns.Treasury.HuntFor(f.name) then tt:AddLine("The Hunt is called on them", 1, 0.35, 0.2) end
+    if dkey then tt:AddLine((War.IsOldDebt(dd) and "Old Debt: slew " or "Blood Debt: slew ") .. ns.Name(dd.victim) .. " (" .. ns.Ago(dd.at) .. ")", 1, 0.45, 0.3, true) end
   end
   if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tt) pcall(addLines, tt) end)
@@ -745,10 +861,13 @@ ns.On("SIGHTING", function(sender, foe, where)
   if alerted[foe] and t - alerted[foe] < 5 * 60 then return end
   alerted[foe] = t
   local akey = War.AnathemaFor(foe, War.foes[foe] and War.foes[foe].guild)
+  local hunt = ns.Treasury and ns.Treasury.HuntFor(foe)
   if relicTaker(foe) then
     ns.Announce("The Grail's taker " .. foe .. " sighted by " .. ns.Short(sender) .. " at " .. where .. ".", 1, 0.3, 0.2, "horn")
   elseif akey and ns.settings.anathemaAlerts then
     ns.Announce("ANATHEMA " .. foe .. " sighted by " .. ns.Short(sender) .. " at " .. where .. ".", 1, 0.3, 0.2, "horn")
+  elseif hunt then
+    ns.Announce("THE HUNT: " .. foe .. " sighted by " .. ns.Short(sender) .. " at " .. where .. ".", 1, 0.35, 0.2, "horn")
   elseif War.DebtFor(foe) and ns.settings.debtAlerts then
     ns.Announce("Debtor " .. foe .. " sighted by " .. ns.Short(sender) .. " at " .. where .. ".", 1, 0.45, 0.25, "bell")
   end
@@ -758,8 +877,8 @@ end)
 ns.On("ROW_ARRIVED", function(coll, key)
   if coll == "debts" and ns.settings.debtAlerts then
     local d = ns.Data.Get("debts", key)
-    if d and ns.Now() - (d.at or 0) < 300 then
-      ns.Announce(ns.Name(d.victim) .. " was slain by " .. ns.Name(d.slayer) .. " in " .. (d.zone or "?") .. ". Blood Debt for a day.", 1, 0.4, 0.25, "bell")
+    if d and not d.ask and ns.Now() - (d.at or 0) < 300 then
+      ns.Announce(ns.Name(d.victim) .. " was slain by " .. ns.Name(d.slayer) .. " in " .. (d.zone or "?") .. ". They declare a Blood Debt.", 1, 0.4, 0.25, "bell")
     end
   elseif coll == "relic" then
     local d = ns.Data.Get("relic", key)
@@ -812,7 +931,7 @@ function War.CanDeclare()
   if not key then return false, "Declarations are sworn at a wayshrine (stand within " .. R.SHRINE_RADIUS .. " yards)." end
   local st = ns.Shrines.State(key)
   if not st.active then return false, st.def.name .. " rests this season." end
-  if st.desecrated then return false, st.def.name .. " is desecrated. It must be reconsecrated first." end
+  if st.desecrated then return false, st.def.name .. " is desecrated. It must be cleansed first." end
   return true, key
 end
 
@@ -864,6 +983,7 @@ function War.CheckDeclaration()
   local k, d = War.MyDeclaration()
   if d and d.state == "sworn" and ns.Now() > d.till then
     settle(k, d, { state = "failed", failedDay = today() })
+    ns.Fire("DEED", "undeclared", k)
     ns.Announce("Your declaration went unfulfilled. You may declare again tomorrow.", 1, 0.6, 0.3, "warn")
   end
 end

@@ -163,9 +163,18 @@ function ns.Name(name)
   return ns.rosterByKey[n:lower()] or n
 end
 
+-- Worked out once per spelling: the record asks for the same few names thousands of times.
+local keys, keyCount = {}, 0
+function ns.ForgetNames() keys, keyCount = {}, 0 end
 function ns.NameKey(name)
+  if type(name) ~= "string" or ns.IsSecret(name) then return "" end
+  local k = keys[name]
+  if k then return k end
   local n = normalize(name)
-  return n and n:lower() or ""
+  k = n and n:lower() or ""
+  if keyCount > 5000 then ns.ForgetNames() end
+  keys[name], keyCount = k, keyCount + 1
+  return k
 end
 
 -- Does a name from a chat line (sometimes only the first name) match a full name?
@@ -300,6 +309,7 @@ function ns.RefreshRoster()
     if r then realms[r] = true end
   end
   ns.knownRealms = realms
+  ns.ForgetNames() -- a realm newly known changes how a name reads
   local roster, list, ranks, byKey, byGUID = {}, {}, {}, {}, {}
   for i = 1, n do
     local name, rankName, rankIndex, level, className, zone, _, _, online, _, classFile,
@@ -481,7 +491,8 @@ SlashCmdList.SHIELDSHARD = function(msg)
   elseif cmd == "confess" then
     if ns.UI then ns.UI.Toggle(true); ns.UI.ConfessDialog() end
   elseif cmd == "debt" then
-    if ns.War then ns.War.DeclareDebtByHand(rest) end
+    local ok, err = ns.War.DeclareDebtByHand(rest)
+    if not ok and err then ns.Print(err) end
   elseif cmd == "sync" then
     ns.Comm.FullSync()
     ns.Print("Asking the Order for every record. Anything missing arrives within a minute or two.")
@@ -498,11 +509,19 @@ SlashCmdList.SHIELDSHARD = function(msg)
     local ok, err = ns.War.Declare()
     if not ok and err then ns.Print(err) end
   elseif cmd == "vigil" then
-    if rest:lower() == "stop" then ns.Shrines.StopVigil("you rose")
+    if rest:lower() == "stop" then ns.Rites.Leave()
     else
-      local ok, err = ns.Shrines.StartVigil()
+      local ok, err = ns.Shrines.Begin()
       if not ok and err then ns.Print(err) end
     end
+  elseif cmd == "sign" then
+    if rest == "" then ns.UI.SignsDialog()
+    else
+      local ok, days = ns.Signs.Leave(rest)
+      ns.Print(ok and ("Your sign stands for " .. days .. (days == 1 and " day." or " days.")) or days)
+    end
+  elseif cmd == "honor" then
+    for key, x in pairs(ns.Honor.Holders()) do ns.Print(x.h.text .. ": " .. x.name .. " (" .. x.n .. " " .. x.h.desc .. ")") end
   elseif cmd == "sounds" then
     local list = {}
     for k, d in pairs(ns.Rules.SOUNDS) do list[#list + 1] = { k = k, d = d } end
@@ -535,7 +554,8 @@ SlashCmdList.SHIELDSHARD = function(msg)
       else ns.UI.ServiceRecord(found) end -- members who aren't officers see only the public part
     end
   elseif cmd == "pray" then
-    ns.Prayer.Open("The Oath", "Kneel, and speak the Oath one line at a time.")
+    local ok, err = ns.Rites.OpenOath()
+    if not ok and err then ns.Print(err) end
   elseif cmd == "sync" then
     local h, st = ns.Comm.health, ns.Comm.stats
     ns.Print("Sync: " .. st.sent .. " messages sent, " .. st.received .. " received, " .. ns.Comm.QueueLength() .. " waiting. " ..
@@ -571,7 +591,9 @@ SlashCmdList.SHIELDSHARD = function(msg)
     ns.Print("/shard  - open the Shieldshard")
     ns.Print("/shard vows  - your vows in chat")
     ns.Print("/shard confess  - confess a broken vow")
-    ns.Print("/shard debt First Surname  - name the Horde player who slew you")
+    ns.Print("/shard debt First Surname  - declare a Blood Debt on the Horde player who slew you")
+    ns.Print("/shard sign Horde at the bridge  - leave a road sign where you stand")
+    ns.Print("/shard honor  - who holds each title")
     ns.Print("/shard sync  - ask the Order for every record")
     ns.Print("/shard status  - who the shard thinks you are")
     ns.Print("/shard kills  - your last kills and how the shard noticed them")
@@ -584,6 +606,6 @@ SlashCmdList.SHIELDSHARD = function(msg)
     ns.Print("/shard record [name]  - a Service Record (your target's, a member's, or your own); officers see the full record and promotion checklist")
     if ns.IsHighClerist(ns.PlayerName()) then ns.Print("/shard grant 100 [First Surname]  - High Clerist: grant Grace (yourself if no name)") end
     if ns.IsHighClerist(ns.PlayerName()) then ns.Print("/shard floor 40 [First Surname]  - High Clerist: Grace won't fade below this (0 lifts it)") end
-    ns.Print("/shard vigil  - keep vigil at the wayshrine you stand at (/shard vigil stop to rise)")
+    ns.Print("/shard vigil  - begin the rite of the wayshrine you stand at (/shard vigil stop to leave it)")
   end
 end

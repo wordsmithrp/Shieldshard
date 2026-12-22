@@ -154,13 +154,52 @@ end
 -- Outgoing
 ----------------------------------------------------------------------
 -- Battle news jumps the queue (and goes out even in combat): a guildmate fighting nearby needs it now.
-local URGENT = { debts = true, anathema = true, relic = true, desecrations = true, calls = true, answers = true, sessions = true, responses = true }
+local URGENT = { debts = true, anathema = true, relic = true, desecrations = true, calls = true, answers = true, sessions = true, responses = true, debtends = true, hunts = true, signs = true }
 function Comm.Broadcast(coll, key, rec)
   Comm.Send({ op = "P", c = coll, k = key, r = rec }, "GUILD", nil, URGENT[coll])
 end
 
 function Comm.Sighting(foe, zone)
   Comm.Send({ op = "S", n = foe, z = zone }, "GUILD", nil, true)
+end
+
+-- Word to those near me (a shared rite, a shared kill, a sealed confession). Never the guild lane, which is
+-- slow: the group's own channel when everyone meant is in my group, whispers otherwise.
+Comm.NEAR = {} -- op -> fn(sender, msg)
+local function groupChannel(names)
+  if IsInInstance then local ok, inst = pcall(IsInInstance); if ok and inst == true then return nil end end
+  local raid = IsInRaid and IsInRaid()
+  if not raid and not (IsInGroup and IsInGroup()) then return nil end
+  local with = {}
+  for i = 1, raid and 40 or 4 do
+    local u = (raid and "raid" or "party") .. i
+    if UnitExists(u) then with[ns.NameKey(ns.UnitFullName(u))] = true end
+  end
+  for _, n in ipairs(names) do if not with[ns.NameKey(n)] then return nil end end
+  return raid and "RAID" or "PARTY"
+end
+function Comm.ToNames(payload, names)
+  if #names == 0 then return end
+  local ch = #names > 1 and groupChannel(names)
+  if ch then return Comm.Send(payload, ch, nil, true) end
+  for _, n in ipairs(names) do
+    local c = {}
+    for k, v in pairs(payload) do c[k] = v end
+    Comm.Send(c, "WHISPER", n, true)
+  end
+end
+
+-- Online guildmates heard from with this shard or a newer one, in my zone (or all of them).
+function Comm.PeersNear(anywhere)
+  local out, t, me = {}, now(), ns.PlayerName()
+  local z = GetRealZoneText and GetRealZoneText() or ""
+  for name, p in pairs(Comm.peers) do
+    local info = ns.roster[name]
+    if name ~= me and info and info.online and t - p.seen < PEER_TTL and not Comm.IsNewer("0.23.0", p.version)
+      and (anywhere or info.zone == z) then out[#out + 1] = name end
+  end
+  table.sort(out)
+  return out
 end
 
 local session -- my current catch-up: { chosen = {}, count = n }
@@ -211,7 +250,8 @@ end
 --     or an officer. If a member offers one, the shard asks an officer for it instead.
 -- A member's own rows (vows, deeds, debts) passed on by another can't be checked, only the rank.
 local AUTHORITY = { offices = true, rites = true, rulings = true, anathema = true, floors = true, relic = true,
-  chapters = true, epithets = true, penitents = true, worthy = true, shrines = true, sessions = true, calls = true }
+  chapters = true, epithets = true, penitents = true, worthy = true, shrines = true, sessions = true, calls = true,
+  goals = true, liturgies = true, foetitles = true }
 
 local function needsOfficer(coll, rec)
   if AUTHORITY[coll] then return true end
@@ -223,7 +263,9 @@ local function needsOfficer(coll, rec)
   end
   -- someone else's row, written or rewritten by an officer
   local own = rec.d.who or rec.d.owner or rec.d.victim
-  if coll == "bonds" and rec.d.kind == "sponsor" then own = rec.d.by end
+  if coll == "bonds" and (rec.d.kind == "sponsor" or rec.d.kind == "squire") then own = rec.d.by end
+  if coll == "debtends" then return rec.d.how ~= "settled" end
+  if coll == "relics" then return ns.IsOfficer(rec.b) or not ns.SameName(rec.d.offered and rec.d.by or rec.d.from or "", rec.b) end
   return own ~= nil and not ns.SameName(own, rec.b)
 end
 
@@ -457,12 +499,13 @@ local function dispatch(sender, msg, channel)
   elseif op == "HN" and channel == "WHISPER" then onNeed(sender, msg)
   elseif op == "HT" and channel == "WHISPER" then onTokens(sender, msg)
   elseif op == "B" and channel == "WHISPER" then onBatch(sender, msg)
+  elseif Comm.NEAR[op] and channel ~= "GUILD" then ns.Try("word " .. op, Comm.NEAR[op], sender, msg)
   elseif op == "S" and type(msg.n) == "string" then ns.Fire("SIGHTING", sender, msg.n, tostring(msg.z or ""))
   end
 end
 
 function Comm.OnAddonMessage(prefix, text, channel, sender)
-  if prefix ~= ns.PREFIX or (channel ~= "GUILD" and channel ~= "WHISPER") then return end
+  if prefix ~= ns.PREFIX or (channel ~= "GUILD" and channel ~= "WHISPER" and channel ~= "PARTY" and channel ~= "RAID") then return end
   if type(text) ~= "string" or ns.IsSecret(text) then return end
   sender = ns.Name(sender)
   if sender ~= "" and sender == ns.PlayerName() and channel == "GUILD" then onEcho(text) end
@@ -484,6 +527,8 @@ function Comm.OnAddonMessage(prefix, text, channel, sender)
     buffers[bkey] = nil
     msg = Ser.Unpack(table.concat(buf.parts))
   end
+  -- the group's channel carries only word between those near each other, never records
+  if msg and (channel == "PARTY" or channel == "RAID") and not (type(msg) == "table" and Comm.NEAR[msg.op]) then return end
   if msg then dispatch(sender, msg, channel) end
 end
 
