@@ -58,7 +58,9 @@ function Grace.SuretyReturned(vowKey)
 end
 function Grace.PledgeReturned(debtKey)
   local e = debtKey and ns.Data.Get("debtends", debtKey)
-  return e ~= nil and e.how ~= "settled"
+  if e then return e.how ~= "settled" end
+  local d = debtKey and ns.Data.Get("debts", debtKey)
+  return d ~= nil and d.declared == true and ns.Now() - (d.at or 0) >= R.DEBT_DAYS * 86400 -- lapsed
 end
 
 -- Every deed and sin of a member: { at, src, kind, name, pts, by, note, counted }
@@ -116,7 +118,7 @@ end
 local NO_FADE = { broken = true, absolved = true }
 function Grace.Age(at, now, leaves)
   now, at = now or ns.Now(), at or 0
-  -- on pilgrimage Grace doesn't fade: that time doesn't age a deed
+  -- on sabbatical Grace doesn't fade: that time doesn't age a deed
   local paused = 0
   for _, l in ipairs(leaves or {}) do
     paused = paused + math.max(0, math.min(l.till, now) - math.max(l.from, at))
@@ -304,7 +306,7 @@ function Grace.GoodWeeks(g, of, now)
   end
   return math.min(n, of)
 end
--- The first week of a window of `of` weeks. Weeks away on pilgrimage don't count against anyone: the window
+-- The first week of a window of `of` weeks. Weeks away on sabbatical don't count against anyone: the window
 -- reaches back past them.
 function Grace.WindowStart(g, of, now)
   local wk = ns.Week(now or ns.Now())
@@ -578,7 +580,8 @@ function Grace.Earn(src, ref, note, pts)
   -- the Roll of Honor counts every deed, past the weekly cap too
   ns.Fire("DEED", src, ref, note)
   if def.cap and not def.always and Grace.CountThisWeek(ns.PlayerName(), src) >= def.cap then return false, "capped" end
-  return ns.Data.Put("grace", ns.NewId(), { who = ns.PlayerName(), src = src, at = ns.Now(), ref = ref, note = ns.Clean(note or "", 120), pts = def.var and pts or nil })
+  return ns.Data.Put("grace", ns.NewId(), { who = ns.PlayerName(), src = src, at = ns.Now(), ref = ref, note = ns.Clean(note or "", 120), pts = def.var and pts or nil,
+    grail = R.GRAIL_DEEDS[src] and ns.War.IBearGrail() or nil })
 end
 
 -- Has anyone recorded Grace for this ref (a settled Blood Debt)?

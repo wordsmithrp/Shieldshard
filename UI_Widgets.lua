@@ -3,6 +3,7 @@ local ADDON, ns = ...
 
 local UI = {}
 ns.UI = UI
+UI.PAGES = {} -- [page] = { build, refresh }
 
 UI.GOLD = { 0.91, 0.82, 0.48 }
 UI.TITLE_FONT = "Fonts\\MORPHEUS.TTF"
@@ -75,11 +76,12 @@ function UI.List(parent, columns, onClick, rowH)
   header:SetPoint("TOPLEFT", 6, -4)
   header:SetPoint("TOPRIGHT", -26, -4)
   header:SetHeight(18)
-  local x = 0
-  for _, c in ipairs(columns) do
+  local x, heads = 0, {}
+  for i, c in ipairs(columns) do
     local fs = UI.Label(header, c[1], "GameFontNormalSmall")
     fs:SetPoint("LEFT", x, 0)
     fs:SetWidth(c[2])
+    heads[i] = fs
     x = x + c[2]
   end
   local scroll = CreateFrame("ScrollFrame", nil, box, "UIPanelScrollFrameTemplate")
@@ -93,6 +95,12 @@ function UI.List(parent, columns, onClick, rowH)
   box.empty:SetPoint("TOPLEFT", 4, -6)
 
   function box:SetRows(rows, emptyText)
+    -- columns keep their shares of whatever width there is
+    local sum = 0
+    for _, c in ipairs(columns) do sum = sum + c[2] end
+    local share = math.max(1, ((scroll:GetWidth() or 0) - 2) / math.max(1, sum))
+    local hx = 0
+    for i, c in ipairs(columns) do heads[i]:ClearAllPoints(); heads[i]:SetPoint("LEFT", hx, 0); heads[i]:SetWidth(c[2] * share); hx = hx + c[2] * share end
     for i, r in ipairs(rows) do
       local row = self.rows[i]
       if not row then
@@ -121,18 +129,16 @@ function UI.List(parent, columns, onClick, rowH)
         local cell = row.cells[ci]
         cell:ClearAllPoints()
         cell:SetPoint("LEFT", cx + 2, 0)
-        cell:SetWidth(columns[ci][2] - 4)
+        cell:SetWidth(columns[ci][2] * share - 4)
         cell:SetText(r.cells[ci] or "")
-        cx = cx + columns[ci][2]
+        cx = cx + columns[ci][2] * share
       end
       row.data = r.data
       row:Show()
     end
     for i = #rows + 1, #self.rows do self.rows[i]:Hide() end
     content:SetHeight(math.max(1, #rows * rowH))
-    local total = 0
-    for _, c in ipairs(columns) do total = total + c[2] end
-    content:SetWidth(math.max(total, scroll:GetWidth() or 0))
+    content:SetWidth(math.max(sum, scroll:GetWidth() or 0))
     self.empty:SetText(#rows == 0 and (emptyText or "") or "")
   end
   return box
@@ -163,6 +169,80 @@ function UI.TextBox(parent)
     content:SetHeight(math.max(1, (fs:GetStringHeight() or 0) + 8))
   end
   return box
+end
+
+----------------------------------------------------------------------
+-- A page of rows, each a thing and what can be done about it, with buttons below for the rest.
+-- view = { lead = text, rows = { { name, text, button, fn, hot } }, acts = { { text, fn, width } }, empty = text }
+----------------------------------------------------------------------
+function UI.BuildRows(p)
+  p.lead = UI.Label(p, "", "GameFontHighlight", 830)
+  p.lead:SetPoint("TOPLEFT", 4, -2)
+  local box = CreateFrame("Frame", nil, p, "BackdropTemplate")
+  UI.Backdrop(box, true)
+  box:SetPoint("TOPLEFT", 0, -36)
+  box:SetPoint("BOTTOMRIGHT", 0, 34)
+  local scroll = CreateFrame("ScrollFrame", nil, box, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 6, -6)
+  scroll:SetPoint("BOTTOMRIGHT", -26, 6)
+  local content = CreateFrame("Frame", nil, scroll)
+  content:SetSize(820, 1)
+  scroll:SetScrollChild(content)
+  p.none = UI.Label(content, "", "GameFontDisable")
+  p.none:SetPoint("TOPLEFT", 6, -8)
+  p.rows, p.acts = {}, {}
+  function p:Draw(view)
+    self.lead:SetText(view.lead or "")
+    local y = 0
+    for i, r in ipairs(view.rows) do
+      local row = self.rows[i]
+      if not row then
+        row = CreateFrame("Frame", nil, content)
+        row.name = UI.Label(row, "", "GameFontNormal", 210)
+        row.name:SetPoint("TOPLEFT", 6, -8)
+        row.text = UI.Label(row, "", "GameFontHighlight", 440)
+        row.text:SetPoint("TOPLEFT", 226, -9)
+        row.button = UI.Button(row, "", 130, 22)
+        row.button:SetPoint("TOPRIGHT", -6, -5)
+        row.line = row:CreateTexture(nil, "BACKGROUND")
+        row.line:SetColorTexture(1, 0.9, 0.6, 0.1)
+        row.line:SetHeight(1)
+        row.line:SetPoint("BOTTOMLEFT", 4, 0)
+        row.line:SetPoint("BOTTOMRIGHT", -4, 0)
+        self.rows[i] = row
+      end
+      row.name:SetText((r[5] and "|cffffb38a" or "|cffe8d27a") .. r[1] .. "|r")
+      row.text:SetWidth(r[3] and 440 or 580)
+      row.text:SetText(r[2] or "")
+      row.button:SetShown(r[3] ~= nil)
+      if r[3] then row.button:SetText(r[3]); row.button:SetScript("OnClick", r[4]) end
+      local h = math.max(33, math.max(row.text:GetStringHeight() or 0, row.name:GetStringHeight() or 0) + 18)
+      row:ClearAllPoints()
+      row:SetPoint("TOPLEFT", 0, -y)
+      row:SetPoint("TOPRIGHT", 0, -y)
+      row:SetHeight(h)
+      row:Show()
+      y = y + h
+    end
+    for i = #view.rows + 1, #self.rows do self.rows[i]:Hide() end
+    content:SetHeight(math.max(1, y))
+    content:SetWidth(math.max(700, scroll:GetWidth() or 0))
+    self.none:SetText(#view.rows == 0 and (view.empty or "") or "")
+    local x = 0
+    for i, a in ipairs(view.acts or {}) do
+      local b = self.acts[i] or UI.Button(self, "", 120, 24)
+      self.acts[i] = b
+      local w = a[3] or math.max(90, 26 + #a[1] * 7)
+      b:SetWidth(w)
+      b:SetText(a[1])
+      b:SetScript("OnClick", a[2])
+      b:ClearAllPoints()
+      b:SetPoint("BOTTOMLEFT", x, 2)
+      b:Show()
+      x = x + w + 8
+    end
+    for i = #(view.acts or {}) + 1, #self.acts do self.acts[i]:Hide() end
+  end
 end
 
 ----------------------------------------------------------------------

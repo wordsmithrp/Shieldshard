@@ -74,7 +74,7 @@ function Conduct.Case(vowKey, evidence)
     implicit = true, evidence = ns.Clean(evidence, 200) })
   if ok then
     ns.Announce("Your Shieldshard flickers: " .. R.VOW[vowKey].name .. " is brought before the Inquisitor.", 1, 0.75, 0.3, "warn")
-    ns.Print(evidence .. " Give your account in the Shieldshard (My Shard).")
+    ns.Print(evidence .. " Give your account in the Shieldshard (Service Record, Vows).")
   end
   return ok, key
 end

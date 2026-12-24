@@ -127,6 +127,7 @@ pumpFrame:SetScript("OnUpdate", function(_, elapsed) pump(elapsed) end)
 
 -- priority: true = urgent (battle news, even in combat), "bulk" = catch-up rows, nil = live edits
 function Comm.Send(payload, channel, target, isUrgent)
+  if ns.practice then return end -- nothing made up ever reaches the guild
   if not (IsInGuild and IsInGuild()) then return end
   payload.p = ns.PROTOCOL
   payload.v = ns.VERSION
@@ -154,7 +155,7 @@ end
 -- Outgoing
 ----------------------------------------------------------------------
 -- Battle news jumps the queue (and goes out even in combat): a guildmate fighting nearby needs it now.
-local URGENT = { debts = true, anathema = true, relic = true, desecrations = true, calls = true, answers = true, sessions = true, responses = true, debtends = true, hunts = true, signs = true }
+local URGENT = { debts = true, anathema = true, relic = true, desecrations = true, calls = true, answers = true, sessions = true, responses = true, debtends = true, hunts = true, signs = true, rides = true, riders = true }
 function Comm.Broadcast(coll, key, rec)
   Comm.Send({ op = "P", c = coll, k = key, r = rec }, "GUILD", nil, URGENT[coll])
 end
@@ -251,7 +252,8 @@ end
 -- A member's own rows (vows, deeds, debts) passed on by another can't be checked, only the rank.
 local AUTHORITY = { offices = true, rites = true, rulings = true, anathema = true, floors = true, relic = true,
   chapters = true, epithets = true, penitents = true, worthy = true, shrines = true, sessions = true, calls = true,
-  goals = true, liturgies = true, foetitles = true }
+  goals = true, liturgies = true, foetitles = true, writs = true, pages = true, opened = true,
+  camps = true, acts = true, notes = true, coffers = true, mottos = true }
 
 local function needsOfficer(coll, rec)
   if AUTHORITY[coll] then return true end
@@ -274,6 +276,11 @@ function Comm.Vouched(sender, coll, rec, passedOn)
   if type(rec) ~= "table" or type(rec.b) ~= "string" then return false end
   if ns.NameKey(rec.b) == ns.NameKey(sender) then return true end
   if not passedOn then return false end
+  if coll == "writs" and ns.Writs and ns.Writs.MayIssue(sender) then return true end
+  if (coll == "pages" or coll == "opened") and ns.Pages and ns.Pages.MayWrite(sender) then return true end
+  if (coll == "coffers" or coll == "pledges") and ns.Treasury and ns.Treasury.KeepsChest(sender) then return true end
+  if coll == "mottos" and ns.Arms and ns.Arms.MayApprove(sender) then return true end
+  if (coll == "camps" or coll == "acts" or coll == "notes") and ns.Camps and ns.Camps.MayTell(sender) then return true end
   return ns.IsOfficer(sender) or not needsOfficer(coll, rec)
 end
 
@@ -395,7 +402,8 @@ local function onTokens(sender, msg)
   local theirs = ns.Data.ParseTokens(msg.h)
   local behind = false
   local mineTokens = {}
-  for c in pairs(only) do
+  -- in the Order's own sequence, so a newcomer learns who holds each office before what they sealed
+  for _, c in ipairs(ns.Data.COLLECTIONS) do if only[c] then
     local rows = {}
     local weeks = bk and bk[c]
     for key, rec in pairs(ns.Data.Raw(c) or {}) do
@@ -406,7 +414,7 @@ local function onTokens(sender, msg)
       end
     end
     if next(rows) then sendRows(sender, c, rows) end
-  end
+  end end
   for kh, st in pairs(theirs) do
     if not mineTokens[kh] or mineTokens[kh] < st then behind = true; break end
   end
@@ -509,6 +517,7 @@ function Comm.OnAddonMessage(prefix, text, channel, sender)
   if type(text) ~= "string" or ns.IsSecret(text) then return end
   sender = ns.Name(sender)
   if sender ~= "" and sender == ns.PlayerName() and channel == "GUILD" then onEcho(text) end
+  if ns.practice then return end -- it will be asked for again when practice ends
   if sender == "" or (sender == ns.PlayerName() and not Comm.allowSelf) then return end
   if not ns.Data.Ready() then return end
   local id, i, n, part = text:match("^(%x+)\t(%d+)\t(%d+)\t(.*)$")

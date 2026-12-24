@@ -11,8 +11,11 @@ ns.Relics = Relics
 
 local function me() return ns.PlayerName() end
 
+-- Put away for now: the Grail is the only relic the Order keeps. What was written is kept, unseen.
+R.RELICS = false
 function Relics.All(offered)
   local out = {}
+  if not R.RELICS then return out end
   for key, d in ns.Data.Each("relics") do
     if (d.offered == true) == (offered == true) then out[#out + 1] = { key = key, d = d } end
   end

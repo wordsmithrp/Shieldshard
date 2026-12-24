@@ -161,7 +161,7 @@ end
 -- Blood Debts
 ----------------------------------------------------------------------
 -- A debt is declared by the one who fell, and stands until it ends: settled by a kill, released by the
--- Confessor (only when the fallen asks), or struck by the Inquisitor (a false one). The ending is a row of its
+-- Confessor (only when the fallen asks), struck by the Inquisitor (a false one), or lapsed after a month. The ending is a row of its
 -- own ("debtends", same key). Debts from before 0.23.0 were written at death and lapsed after a day.
 local function endOf(key, d)
   local e = ns.Data.Get("debtends", key)
@@ -171,6 +171,7 @@ local function endOf(key, d)
     if settled then return "settled", by end
     if ns.Now() - (d.at or 0) >= R.DEBT_HOURS * 3600 then return "lapsed" end
   end
+  if ns.Now() - (d.at or 0) >= R.DEBT_DAYS * 86400 then return "lapsed" end
 end
 War.DebtEnd = endOf
 
@@ -194,7 +195,8 @@ function War.RecentDebts(days)
   local list, t = {}, ns.Now()
   for key, d in ns.Data.Each("debts") do
     local how, by, e = endOf(key, d)
-    if not how or t - (e and e.at or d.at or 0) < (days or 7) * 86400 then
+    local at = e and e.at or (how == "lapsed" and d.declared and d.at + R.DEBT_DAYS * 86400) or d.at or 0
+    if not how or t - at < (days or 7) * 86400 then
       list[#list + 1] = { key = key, d = d, how = how, by = by, reason = e and e.reason }
     end
   end
@@ -210,8 +212,6 @@ function War.DebtFor(name)
   return nil
 end
 
-function War.IsOldDebt(d) return ns.Now() - (d.at or 0) >= R.OLD_DEBT_DAYS * 86400 end
-
 local function declareDebt(slayer, how, fell)
   slayer = ns.Name(slayer)
   if slayer == "" or ns.IsGuildmate(slayer) then return false, "A Blood Debt is owed by a foe, not a guildmate." end
@@ -224,7 +224,7 @@ local function declareDebt(slayer, how, fell)
   local ok = ns.Data.Put("debts", ns.NewId(), { victim = me, slayer = slayer, zone = fell and fell.zone or zone(), at = ns.Now(),
     fell = fell and fell.at or nil, level = foe and foe.level, guild = foe and foe.guild, how = how, declared = true })
   if not ok then return false, "The shard would not write it." end
-  ns.Announce("You declare a Blood Debt on " .. slayer .. ". It stands until it is paid.", 0.9, 0.25, 0.2, "dark")
+  ns.Announce("You declare a Blood Debt on " .. slayer .. ". It stands a month, or until it is paid.", 0.9, 0.25, 0.2, "dark")
   ns.Data.Chronicle("debt", me .. " declared a Blood Debt on " .. slayer .. ", who slew them in " .. tostring(fell and fell.zone or zone()) .. ".")
   return true
 end
@@ -370,34 +370,8 @@ function War.OnMyDeath()
 end
 
 ----------------------------------------------------------------------
--- Worthy Foes (officers keep the Roll) and the Relic
+-- The Grail
 ----------------------------------------------------------------------
-function War.WorthyFor(name)
-  for key, d in ns.Data.Each("worthy") do
-    if ns.SameName(d.name, name) then return key, d end
-  end
-  return nil
-end
-
-function War.AddWorthy(name, note)
-  if not ns.IAmOfficer() then return false, "Officers keep the Roll of Worthy Foes." end
-  name = ns.Name(ns.Clean(name, 60))
-  if name == "" then return false, "Name the foe." end
-  if War.WorthyFor(name) then return false, name .. " is already on the Roll." end
-  local f = War.Foe(name)
-  local ok = ns.Data.Put("worthy", ns.NewId(), { name = name, guild = f and f.guild, note = ns.Clean(note, 160), by = ns.PlayerName(), at = ns.Now() })
-  if ok then ns.Data.Chronicle("worthy", name .. " was entered on the Roll of Worthy Foes" .. (note and note ~= "" and (": " .. note) or ".")) end
-  return ok
-end
-
-function War.StrikeWorthy(key)
-  local d = ns.Data.Get("worthy", key)
-  if not d or not ns.IAmOfficer() then return false end
-  local ok = ns.Data.Delete("worthy", key)
-  if ok then ns.Data.Chronicle("worthy", d.name .. " was struck from the Roll of Worthy Foes.") end
-  return ok
-end
-
 function War.RelicLost() return War.Relic().state == "lost" end
 
 -- Was the Relic in Horde hands at this moment?
@@ -422,7 +396,7 @@ function War.CanBear(name)
   if ns.Grace.BelowRank(name) then return false, ns.Name(name) .. "'s light wavers." end
   if ns.Grace.Compute(name).total < R.RELIC_GRACE then return false, ns.Name(name) .. " lacks the Grace to carry the Grail." end
   if not ns.Grace.StandingTier(ns.Grace.Standing(name)) then return false, ns.Name(name) .. " must be Faithful or higher to carry the Grail." end
-  if ns.Grace.OnLeave(name) then return false, ns.Name(name) .. " is on pilgrimage." end
+  if ns.Grace.OnLeave(name) then return false, ns.Name(name) .. " is on sabbatical." end
   return true
 end
 
@@ -515,13 +489,6 @@ function War.OnKill(name, honorable, mine)
     ns.Fire("DEBT_SETTLED", dkey, dd, full)
     ns.Announce("Blood Debt settled: " .. full .. " has paid for " .. ns.Name(dd.victim) .. ".", 0.95, 0.8, 0.4, "bell")
     ns.Data.Chronicle("debt", ns.PlayerName() .. " settled the Blood Debt of " .. ns.Name(dd.victim) .. " on " .. full .. " in " .. zone() .. ".")
-  end
-  -- a Worthy Foe defeated (an honorable kill, or by my hand)
-  local wkey = credited and War.WorthyFor(full)
-  if wkey then
-    ns.Grace.Earn("worthy", wkey, full)
-    ns.Announce("You have defeated the Worthy Foe " .. full .. ". Salute them.", 0.95, 0.85, 0.5, "chime")
-    ns.Data.Chronicle("worthy", ns.PlayerName() .. " defeated the Worthy Foe " .. full .. " in " .. zone() .. ".")
   end
   -- the Relic recovered from its taker
   local rel = War.Relic()
@@ -910,7 +877,7 @@ local function alert(foe)
   elseif hunt then
     ns.Announce("THE HUNT: " .. foe.name .. " is near! " .. ns.Short(hunt.who) .. " called it.", 1, 0.35, 0.2, "horn")
   elseif dkey and ns.settings.debtAlerts then
-    ns.Announce((War.IsOldDebt(dd) and "An OLD DEBT: " or "Blood Debt: ") .. foe.name .. " owes for " .. ns.Name(dd.victim) .. ". They are near.", 1, 0.4, 0.25, "horn")
+    ns.Announce("Blood Debt: " .. foe.name .. " owes for " .. ns.Name(dd.victim) .. ". They are near.", 1, 0.4, 0.25, "horn")
   end
   ns.Comm.Sighting(foe.name, zone())
 end
@@ -952,12 +919,11 @@ ns.RegisterEvent("PLAYER_LOGIN", function()
     local akey, ad = War.AnathemaFor(f.name, f.guild)
     if akey then tt:AddLine("ANATHEMA" .. (ad.reason and ad.reason ~= "" and (": " .. ad.reason) or ""), 1, 0.25, 0.2, true) end
     if relicTaker(f.name) then tt:AddLine("Carries the Order's Grail", 1, 0.25, 0.2) end
-    if War.WorthyFor(f.name) then tt:AddLine("Worthy Foe", 0.95, 0.85, 0.5) end
     local dkey, dd = War.DebtFor(f.name)
     local title = ns.Honor and ns.Honor.FoeTitle(f.name)
     if title then tt:AddLine(title, 0.9, 0.55, 0.4) end
     if ns.Treasury and ns.Treasury.HuntFor(f.name) then tt:AddLine("The Hunt is called on them", 1, 0.35, 0.2) end
-    if dkey then tt:AddLine((War.IsOldDebt(dd) and "Old Debt: slew " or "Blood Debt: slew ") .. ns.Name(dd.victim) .. " (" .. ns.Ago(dd.at) .. ")", 1, 0.45, 0.3, true) end
+    if dkey then tt:AddLine("Blood Debt: slew " .. ns.Name(dd.victim) .. " (" .. ns.Ago(dd.at) .. ")", 1, 0.45, 0.3, true) end
   end
   if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tt) pcall(addLines, tt) end)
@@ -1136,8 +1102,41 @@ function War.BearTick()
   end
 end
 
+-- The Grail's light. The bearer's shard marks the Grace they earn against the Horde (Grace.Earn); every other shard
+-- adds up the week's and writes its own member's share in one row, now and then, never one for each deed.
+function War.IBearGrail()
+  local rel = War.Relic()
+  return rel.state == "borne" and ns.SameName(rel.bearer or "", ns.PlayerName())
+end
+function War.GrailLight()
+  local n, me, wk, who = 0, ns.PlayerName(), ns.Week(), nil
+  local used = {}
+  for _, d, rec in ns.Data.Each("grace") do
+    if d.grail == true and R.GRAIL_DEEDS[d.src] and ns.Week(d.at) == wk and not ns.SameName(d.who, me) and ns.SameName(rec.b, d.who) then
+      local def, k = R.SOURCES[d.src], ns.NameKey(d.who) .. d.src
+      used[k] = (used[k] or 0) + 1
+      if used[k] <= (def.cap or 99) then n = n + def.pts; who = d.who end
+    end
+  end
+  return math.min(R.GRAIL_SHARE, n), who
+end
+local function lightKey() return "grail#" .. ns.Week() .. "#" .. ns.NameKey(ns.PlayerName()) end
+function War.MyGrailLight() local d = ns.Data.Get("grace", lightKey()); return d and d.pts or 0 end
+function War.TakeLight()
+  if not ns.Data.Ready() or not ns.IsGuildmate(ns.PlayerName()) then return end
+  local n, who = War.GrailLight()
+  if n <= War.MyGrailLight() then return end
+  if ns.Data.Put("grace", lightKey(), { who = ns.PlayerName(), src = "grailshare", pts = n, at = ns.Now(), note = "through " .. ns.Name(who) }) then
+    ns.Print("|cffe8d27aThe Grail's light reaches you|r through " .. ns.Name(who) .. ": " .. n .. " of " .. R.GRAIL_SHARE .. " Grace this week.")
+  end
+end
+
 ns.On("DATA_READY", function()
-  if C_Timer then C_Timer.NewTicker(60, function() ns.Try("War.BearTick", War.BearTick) end) end
+  if C_Timer then
+    C_Timer.NewTicker(60, function() ns.Try("War.BearTick", War.BearTick) end)
+    C_Timer.NewTicker(900, function() ns.Try("War.TakeLight", War.TakeLight) end)
+    C_Timer.After(240, function() ns.Try("War.TakeLight", War.TakeLight) end)
+  end
   -- while it's lost, say so at every login
   local rel = War.Relic()
   if rel.state == "lost" and C_Timer then

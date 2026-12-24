@@ -10,9 +10,13 @@ Data.COLLECTIONS = { "offices", "rites", "vows", "rulings", "grace", "anathema",
   "shrines", "lights", "desecrations", "worthy", "relic", "calls", "answers", "deeds",
   "profiles", "bonds", "epithets", "marks", "sessions", "responses", "penitents", "floors", "declarations", "grailquest", "chapters",
   "debtends", "tally", "falls", "regard", "honors", "laurels", "styles", "foetitles", "leaves", "intentions", "hunts", "goals", "gifts",
-  "verses", "questions", "liturgies", "relics", "relichist", "signs" }
+  "verses", "questions", "liturgies", "relics", "relichist", "signs", "crafts", "rides", "riders", "stories", "writs", "progress", "pages", "opened", "found", "picks",
+  "arms", "won", "camps", "acts", "votes", "notes",
+  "coffers", "pledges", "mottos" }
 -- Rows that change hands: anyone the rules allow may write them, whoever wrote them last.
 Data.SHARED = { relic = true, honors = true, relics = true }
+-- Rows not announced as they are written, only traded when shards catch up: large, and never urgent.
+Data.QUIET = { crafts = true, stories = true }
 Data.VALID = {}
 for _, c in ipairs(Data.COLLECTIONS) do Data.VALID[c] = true end
 
@@ -22,6 +26,7 @@ local ready = false
 function Data.Ready() return ready end
 
 function Data.EnsureGuild()
+  if ns.practice then return end
   local g = ns.GuildKey()
   if not g or not ns.db then return end
   ns.db.guilds[g] = ns.db.guilds[g] or {}
@@ -41,6 +46,9 @@ function Data._UseStore(colls)
   for _, c in ipairs(Data.COLLECTIONS) do store[c] = store[c] or {} end
   ready = true
 end
+
+-- Practice.lua: the store as it is, to put back.
+function Data._Store() return store end
 
 function Data.Raw(coll) return store and store[coll] end
 
@@ -118,6 +126,30 @@ end
 local function mine(b, d) return ns.SameName(b, d.who) end
 local function str(v, most) return type(v) == "string" and v ~= "" and #v <= most end
 local ALLOWED = {
+  -- a member's professions and recipes: only their own shard writes them, not even an officer
+  crafts = function(b, d, have, key) return ns.Crafts ~= nil and ns.Crafts.Valid(b, d, key) end,
+  rides = function(b, d) return ns.Rides ~= nil and ns.Rides.ValidRide(b, d) end,
+  riders = function(b, d, have, key) return ns.Rides ~= nil and ns.Rides.ValidRider(b, d, key) end,
+  -- a writ bears the seal of the Marshal or the High Clerist; a member's progress is their own to report
+  writs = function(b, d, have, key) return ns.Writs ~= nil and ns.Writs.Valid(b, d, key) end,
+  -- hidden pages are a storyteller's; finding one, and naming the guilty, is each member's own
+  pages = function(b, d, have, key) return ns.Pages ~= nil and ns.Pages.Valid(b, d, key) end,
+  opened = function(b, d) return ns.Pages ~= nil and ns.Pages.ValidOpened(b, d) end,
+  found = function(b, d, have, key) return ns.Pages ~= nil and ns.Pages.ValidFound(b, d, key) end,
+  picks = function(b, d, have, key) return ns.Pages ~= nil and ns.Pages.ValidPick(b, d, key) end,
+  -- a member's arms are their own; what they won is their own shard's word, or the High Clerist's
+  arms = function(b, d, have, key) return ns.Arms ~= nil and ns.Arms.Valid(b, d, key) end,
+  won = function(b, d, have, key) return ns.Arms ~= nil and ns.Arms.ValidWon(b, d, key) end,
+  mottos = function(b, d, have, key) return ns.Arms ~= nil and ns.Arms.ValidMotto(b, d, key) end,
+  coffers = function(b, d) return ns.Treasury ~= nil and ns.Treasury.ValidCoffer(b, d) end,
+  pledges = function(b, d, have, key) return ns.Treasury ~= nil and ns.Treasury.ValidPledge(b, d, key) end,
+  -- a campaign, its chapters and its notes are the storyteller's; a vote is each member's own
+  camps = function(b, d, have, key) return ns.Camps ~= nil and ns.Camps.Valid(b, d, key) end,
+  acts = function(b, d, have, key) return ns.Camps ~= nil and ns.Camps.ValidAct(b, d, key) end,
+  notes = function(b, d) return ns.Camps ~= nil and ns.Camps.ValidNote(b, d) end,
+  votes = function(b, d, have, key) return ns.Camps ~= nil and ns.Camps.ValidVote(b, d, key) end,
+  progress = function(b, d, have, key) return ns.Goals ~= nil and ns.Goals.ValidProgress(b, d, key) end,
+  stories = function(b, d, have, key) return ns.Rides ~= nil and ns.Rides.ValidStory(b, d, key) end,
   -- how a Blood Debt ended: settled by whoever did it, released by the Confessor, struck by the Inquisitor
   debtends = function(b, d)
     if not ns.SameName(b, d.by) or type(d.at) ~= "number" then return false end
@@ -133,7 +165,7 @@ local ALLOWED = {
   laurels = function(b, d, have, key) return mine(b, d) and ns.Rules.LAUREL[d.key or ""] ~= nil and key == ns.NameKey(b) .. "#" .. d.key end,
   styles = function(b, d, have, key) return mine(b, d) and key == ns.NameKey(b) end,
   foetitles = function(b, d) return ns.IsOfficer(b) and str(d.foe, 80) end,
-  -- a pilgrimage: the member's own, or entered by an officer. Never longer than the Rule allows.
+  -- a sabbatical: the member's own, or entered by an officer. Never longer than the Rule allows.
   leaves = function(b, d)
     return type(d.who) == "string" and (mine(b, d) or ns.IsOfficer(b)) and type(d.from) == "number" and type(d.till) == "number"
       and d.till > d.from and d.till - d.from <= ns.Rules.LEAVE_DAYS * 86400
@@ -188,7 +220,8 @@ local ALLOWED = {
   declarations = function(b, d) return ns.SameName(b, d.who) and type(d.at) == "number" and type(d.till) == "number" end,
   desecrations = function(b, d) return ns.SameName(b, d.victim) or ns.IsOfficer(b) end,
   worthy   = function(b) return ns.IsOfficer(b) end,
-  calls    = function(b, d) return ns.Herald ~= nil and (ns.Herald.MayCall(b, d.kind, d.chapter) or (d.credited and ns.Herald.MayCredit(b, d))) end,
+  -- (only the High Clerist clears one from the board)
+  calls    = function(b, d) return (not d.cleared or ns.IsHighClerist(b)) and ns.Herald ~= nil and (ns.Herald.MayCall(b, d.kind, d.chapter) or (d.credited and ns.Herald.MayCredit(b, d))) end,
   answers  = function(b, d) return ns.SameName(b, d.who) end,
   deeds    = function(b, d) return ns.SameName(b, d.who) end,
   profiles = function(b, d) return ns.SameName(b, d.who) end,
@@ -203,7 +236,7 @@ local ALLOWED = {
     end
     return prev ~= "none" and Data.HoldsOffice(b, "preceptor:" .. prev)
   end,
-  sessions = function(b) return ns.IsOfficer(b) end,
+  sessions = function(b, d) return ns.IsOfficer(b) and (not d.cleared or ns.IsHighClerist(b)) end,
   responses = function(b, d) return ns.SameName(b, d.who) end,
   marks    = function(b, d) return ns.SameName(b, d.who) end,
   epithets = function(b) return ns.IsOfficer(b) end,
@@ -246,7 +279,17 @@ local SHAPE = {
   leaves = { who = "s", from = "n", till = "n", by = "s" }, intentions = { shrine = "s", at = "n" }, hunts = { foe = "s", at = "n", till = "n" },
   goals = { name = "s", need = "n", at = "n" }, gifts = { who = "s", goal = "s", n = "n" }, verses = { shrine = "s", text = "s", at = "n" },
   questions = { text = "s", at = "n" }, relics = { name = "s", by = "s" }, relichist = { relic = "s", text = "s", at = "n" },
-  signs = { text = "s", at = "n", till = "n", pos = "t" },
+  signs = { text = "s", at = "n", till = "n", pos = "t" }, crafts = { who = "s", prof = "s", skill = "n", at = "n" },
+  rides = { who = "s", text = "s", need = "n", at = "n", till = "n" }, riders = { ride = "s", who = "s", role = "s", at = "n" }, stories = { who = "s", at = "n" },
+  writs = { id = "s", deed = "s", count = "n", scope = "s", at = "n", till = "n", text = "s", by = "s" }, progress = { goal = "s", who = "s", n = "n", at = "n" },
+  pages = { by = "s", at = "n", title = "s", clue = "s", how = "s", seal = "s", proof = "n", locks = "t" }, opened = { page = "s", by = "s", at = "n", key = "s" },
+  found = { page = "s", who = "s", at = "n" }, picks = { page = "s", who = "s", pick = "n", at = "n" },
+  arms = { who = "s", color = "s", sym = "s", free = "s", at = "n" }, won = { who = "s", key = "s", by = "s", at = "n" },
+  camps = { id = "s", title = "s", blurb = "s", by = "s", at = "n" },
+  acts = { camp = "s", n = "n", title = "s", text = "s", need = "s", goals = "t", by = "s", at = "n" },
+  votes = { act = "s", who = "s", pick = "n", at = "n" }, notes = { camp = "s", text = "s", by = "s", at = "n" },
+  coffers = { name = "s", need = "n", by = "s", at = "n" }, pledges = { coffer = "s", who = "s", n = "n", paid = "n", at = "n" },
+  mottos = { who = "s", text = "s", by = "s", at = "n" },
 }
 -- Fields that may be left out, but not be something else.
 local SOMETIMES = { zone = "s", sub = "s", guild = "s", note = "s", reason = "s", evidence = "s", account = "s", penance = "s", text = "s",
@@ -290,7 +333,7 @@ function Data.Merge(coll, key, rec)
   if have and (have.t or 0) >= rec.t then return false, "old" end
   -- a row keeps its author: nobody may take over someone else's row
   if have and have.b and rec.b ~= have.b and not ns.IsOfficer(rec.b) and not Data.SHARED[coll]
-    and not (Data.TAKEOVER[coll] and type(rec.d) == "table" and Data.TAKEOVER[coll](rec.b, rec.d)) then return false, "perm" end
+    and not (Data.TAKEOVER[coll] and type(rec.d) == "table" and Data.TAKEOVER[coll](rec.b, rec.d, key)) then return false, "perm" end
   if not Data.Allowed(coll, rec, have, key) then return false, "perm" end
   if Data.Aged(coll, rec.d) then return false, "aged" end
   if coll == "grace" and rec.d.src ~= "ledger" and Data.Folded(rec.d) then return false, "folded" end
@@ -302,6 +345,18 @@ end
 
 -- Rows another may rewrite besides their author and officers: a chapter's Preceptor credits its calls.
 Data.TAKEOVER = {
+  pages = function(b) return ns.Pages ~= nil and ns.Pages.MayWrite(b) end,
+  writs = function(b) return ns.Writs ~= nil and ns.Writs.MayIssue(b) end,
+  coffers = function(b) return ns.Treasury ~= nil and ns.Treasury.KeepsChest(b) end,
+  -- the Almoner marks what a member gave; the member may pledge again after
+  pledges = function(b, d) return ns.NameKey(b) == ns.NameKey(d.who) or ns.Treasury.KeepsChest(b) end,
+  mottos = function(b) return ns.Arms ~= nil and ns.Arms.MayApprove(b) end,
+  camps = function(b) return ns.Camps ~= nil and ns.Camps.MayTell(b) end,
+  acts = function(b) return ns.Camps ~= nil and ns.Camps.MayTell(b) end,
+  notes = function(b) return ns.Camps ~= nil and ns.Camps.MayTell(b) end,
+  book = function(b, d, key) return ns.Writs ~= nil and ns.Writs.MayRewriteBook(b, key) end,
+  -- a member whose story an officer struck may write another
+  stories = function(b, d) return ns.NameKey(b) == ns.NameKey(d.who) end,
   rulings = function(b) return ns.CanShrive(b) end,
   penitents = function(b) return ns.CanShrive(b) end,
   calls = function(b, d) return d.credited and ns.Herald ~= nil and ns.Herald.MayCredit(b, d) end,
@@ -380,7 +435,7 @@ function Data.Put(coll, key, d, deleted)
     if ns.debug then ns.Print("could not write " .. coll .. "/" .. key .. ": " .. tostring(why)) end
     return false
   end
-  if ns.Comm then ns.Comm.Broadcast(coll, key, rec) end
+  if ns.Comm and not Data.QUIET[coll] then ns.Comm.Broadcast(coll, key, rec) end
   ns.Fire("DATA_CHANGED", coll, key)
   return true
 end
@@ -473,9 +528,6 @@ function Data.OfficesOf(name)
   local out = {}
   for _, o in ipairs(ns.Rules.OFFICES) do
     if Data.HoldsOffice(name, o.key) then out[#out + 1] = o.name end
-  end
-  for _, c in ipairs(ns.Rules.CHAPTERS) do
-    if Data.HoldsOffice(name, "preceptor:" .. c.key) then out[#out + 1] = "Castellan of the " .. c.name end
   end
   return out
 end

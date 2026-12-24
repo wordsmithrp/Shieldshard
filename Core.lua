@@ -269,6 +269,7 @@ local SETTINGS = {
   sounds = true,
   tooltips = true,
   prayerPrompt = true,
+  ridePrompt = true,
 }
 
 function ns.InitDB()
@@ -296,6 +297,7 @@ function ns.GuildKey()
 end
 
 function ns.RefreshRoster()
+  if ns.practice then return end -- the made-up Order stands until practice ends
   if not (IsInGuild and IsInGuild()) then
     ns.roster, ns.rosterList, ns.ranks, ns.rosterByKey, ns.rosterByGUID = {}, {}, {}, {}, {}
     ns.Fire("ROSTER")
@@ -489,7 +491,7 @@ SlashCmdList.SHIELDSHARD = function(msg)
   elseif cmd == "vows" then
     if ns.Vows then ns.Vows.PrintMine() end
   elseif cmd == "confess" then
-    if ns.UI then ns.UI.Toggle(true); ns.UI.ConfessDialog() end
+    if ns.Data.Ready() then ns.UI.Confession() else ns.UI.Toggle() end
   elseif cmd == "debt" then
     local ok, err = ns.War.DeclareDebtByHand(rest)
     if not ok and err then ns.Print(err) end
@@ -520,6 +522,22 @@ SlashCmdList.SHIELDSHARD = function(msg)
       local ok, days = ns.Signs.Leave(rest)
       ns.Print(ok and ("Your sign stands for " .. days .. (days == 1 and " day." or " days.")) or days)
     end
+  elseif cmd == "craft" or cmd == "crafts" then
+    if ns.Data.Ready() then ns.UI.OpenCrafts(rest) else ns.UI.Toggle() end
+  elseif cmd == "writ" then
+    if ns.Data.Ready() then ns.UI.OpenWrit() else ns.UI.Toggle() end
+  elseif cmd == "pages" or cmd == "page" then
+    if ns.Data.Ready() then ns.UI.OpenPages() else ns.UI.Toggle() end
+  elseif cmd == "ride" then
+    if ns.Data.Ready() then ns.UI.PostRide(rest) else ns.UI.Toggle() end
+  elseif cmd == "story" then
+    if ns.Data.Ready() then ns.UI.OpenStory() else ns.UI.Toggle() end
+  elseif cmd == "mystory" then
+    if ns.Data.Ready() then ns.UI.StoryDialog() else ns.UI.Toggle() end
+  elseif cmd == "arms" then
+    ns.UI.Toggle(true); ns.UI.SelectTab("arms")
+  elseif cmd == "practice" then
+    if ns.practice then ns.Practice.Stop() else ns.UI.Toggle(true); ns.UI.SelectTab("practice") end
   elseif cmd == "honor" then
     for key, x in pairs(ns.Honor.Holders()) do ns.Print(x.h.text .. ": " .. x.name .. " (" .. x.n .. " " .. x.h.desc .. ")") end
   elseif cmd == "sounds" then
@@ -598,9 +616,17 @@ SlashCmdList.SHIELDSHARD = function(msg)
   else
     ns.Print("/shard  - open the Shieldshard")
     ns.Print("/shard vows  - your vows in chat")
-    ns.Print("/shard confess  - confess a broken vow")
+    ns.Print("/shard confess  - confess, under the seal")
     ns.Print("/shard debt First Surname  - declare a Blood Debt on the Horde player who slew you")
     ns.Print("/shard sign Horde at the bridge  - leave a road sign where you stand")
+    ns.Print("/shard craft bronze axe  - who in the Order can make it")
+    ns.Print("/shard writ  - the writ that stands today")
+    ns.Print("/shard pages  - the hidden pages of our story")
+    ns.Print("/shard ride Patrol, Hillsbrad  - post a ride for others to join")
+    ns.Print("/shard story  - the story the Order is living now")
+    ns.Print("/shard mystory  - write who you were before the road")
+    ns.Print("/shard arms  - choose your arms")
+    ns.Print("/shard practice  - try everything among made-up members")
     ns.Print("/shard honor  - who holds each title")
     ns.Print("/shard sync  - ask the Order for every record")
     ns.Print("/shard status  - who the shard thinks you are")

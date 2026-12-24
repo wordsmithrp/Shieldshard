@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.28.3 (beta)
+
+- Took "Free to all" off the symbols when choosing arms.
+
+## 0.28.2 (beta)
+
+- Choosing arms shows what each color and symbol means in heraldry.
+- **Offices:** each office opens its own window, and **Make vacant** works without choosing the office again.
+
+## 0.28.1 (beta)
+
+- **One board.** The day's writ, musters and rides, and the wayshrines share a page. Shrines at rest are shown only to officers. A star marks each shrine whose pilgrim's mark you hold, and a shrine you haven't prayed at tells you how.
+- **The Oath** is said in whole sentences everywhere, a line every 7 seconds.
+- **The Grail's light.** Grace its bearer earns against the Horde now falls on every member, up to 5 a week. The faster rite for its bearer is gone.
+- **The common chest holds gold.** The Almoner or the High Clerist sets a goal; members pledge a tithe and mail it.
+- **Confess anything**, under Actions, Prayer: a subject and a page, to the Confessor alone.
+- **The Herald approves mottos.** Once approved, a motto goes into the Book and chat.
+- **Only Knights and above take a squire.**
+- Blood Debts lapse after a month. Leave is now a sabbatical. Pilgrims are now called Wayfarers.
+- Vows kept, absolved, cleared or not taken no longer fill the Vows page and your record.
+- Relics are put away for now, except the Grail. The Roll of Worthy Foes is gone.
+
+## 0.28.0 (beta): Arms and Campaigns
+
+- **A new window.** Tabs along the top: Service Record, Actions, Roster, Story, Chronicles, Officer and Toolset. Chronicles is the Book of the Road alone; the Grail, debts, Anathema and Worthy Foes are under Actions, War.
+- **Campaigns.** The High Clerist or the Loremaster tells a story in chapters, each with work for the whole Order. The Story tab shows the storyteller's notes, the chapter, how far along it is and any choice to be made. Chapters still to come never leave the storyteller's computer.
+- **Arms.** Choose a color, a symbol and a motto. Everything else on the shield is earned.
+- **Supporters.** Ram, hound, bear and pilgrim are won; the raven and the winged guardian are given by the High Clerist.
+- **Practice.** Try every rank and every page among made-up members. Your true record is untouched.
+- **Vespers and Compline count anywhere.** You no longer need a shrine or a holy place.
+- **Chapters and Castellans are gone.** Every call is for the whole Order. Older shards still sync.
+- `/shard story` now opens the campaign. `/shard mystory` writes your own story. New: `/shard arms`, `/shard practice`.
+
+## 0.27.0: Hidden Pages
+
+- **Hidden Pages.** Pages of the Order's story that open when members find a place, answer a riddle, walk the shrines in order, stand at several places at once, name the guilty, slay a boss, speak with someone or read a book. `/shard pages` opens them.
+- **More can be asked:** an hour, a day, an emote, a company, a watch, something carried or worn, coming on foot, or a certain member, rank or chapter.
+- **For storytellers** (the High Clerist, the Loremaster and the Marshal): trails, split clues, hot and cold, pages for one member alone, and trying a page yourself before sending it out.
+- **Two more deeds for writs:** slay a boss or named creature, and open hidden pages.
+
+## 0.26.0: The Writ
+
+- **The Writ.** One deed a day asked of the whole Order, from nineteen of war, faith, service and company: win kills in a zone, light or cleanse a shrine, settle a Blood Debt, keep Vespers, ride as a company, go down into a dungeon, and more. A new tab shows today's writ, how far along the Order is, who has answered, and writs gone by. `/shard writ` opens it.
+- **The Marshal of the Road issues writs**, and so can the High Clerist. The maker suggests them from what is true now, such as a dark shrine or a road where members fell.
+- **Answering one** gives 2 Grace to each who lent a hand, for at most three writs a week, and a line in the Book. A writ no one answers costs nothing.
+- **A new office, the Loremaster**, appointed by the High Clerist. Its work, the Order's campaigns, is still to come.
+- A shard catching up now learns who holds each office before it reads what they sealed.
+
+## 0.25.0
+
+- **Before the Road.** Write your character's story with **My story** on your record, or `/shard story`. Anyone can read it by clicking your name on the Roll.
+- **Ride Out.** Any member can post a ride on the Musters & Moots board. Guildmates sign on as tank, healer or damage, and the leader invites them with one press. `/shard ride Patrol, Hillsbrad` starts one.
+- **The board.** Musters & Moots now shows open postings first and finished ones greyed below. The High Clerist can clear postings for everyone.
+
+## 0.24.0
+
+- **Crafts.** A new tab lists the Order's professions and recipes. Search for a recipe to see everyone who can make it, online first, and click it to ask for the work. The request goes to the crafter's shard, not to chat. `/shard craft bronze axe` searches from the chat box.
+- Open each of your profession windows once, so your shard learns your recipes. Everyone needs this version to be listed.
+
+## 0.23.2
+
+- **Vespers and Compline are quicker.** The Oath is said in seven whole sentences, and each unlocks 5 seconds after the last: nine presses, about 40 seconds. The other rites keep their pace.
+
 ## 0.23.1
 
 - **Pilgrim's marks are earned by prayer.** Finish the Oath, the Lighting or the Cleansing at any shrine that is active and lit. Standing there no longer counts. Each shrine gives its mark once, and any six complete the pilgrimage. Marks already earned still count.

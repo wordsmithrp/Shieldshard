@@ -155,6 +155,7 @@ function Tally.OnKill(foe)
       if not theirs and not blow and ns.NameKey(name) < ns.NameKey(ns.PlayerName()) then count = false end
     end
     if count then Tally.Add("k", c.zone); Tally.Add("f", ns.Name(foe)) end
+    ns.Fire("ORDER_KILL", c.zone, count, c.t)
   end
   if C_Timer then
     -- the killing blow is known a moment after the honor: tell the others if it was mine
@@ -176,9 +177,10 @@ function Tally.OnUnnamed()
   ns.Comm.ToNames({ op = "K", n = "?" }, nearNames())
   local function settle()
     for _, x in ipairs(told) do
-      if math.abs(x.t - t0) <= 5 and (x.named or ns.NameKey(x.from) < ns.NameKey(ns.PlayerName())) then return end
+      if math.abs(x.t - t0) <= 5 and (x.named or ns.NameKey(x.from) < ns.NameKey(ns.PlayerName())) then ns.Fire("ORDER_KILL", z, false, t0); return end
     end
     Tally.Add("k", z)
+    ns.Fire("ORDER_KILL", z, true, t0)
   end
   if C_Timer then C_Timer.After(7, function() ns.Try("Tally.settle", settle) end) else settle() end
 end
@@ -314,6 +316,17 @@ function Tally.Count(x, src, when)
   for mo in pairs(x.months) do month(mo) end
   for mo in pairs(x.grace) do month(mo) end
   if not want then n = n + valueIn(x.all, src) end
+  return n
+end
+
+-- Honorable kills of a member's own in the open world, since the count began.
+function Tally.WorldKills(name)
+  local x = gather()[ns.NameKey(name)]
+  if not x then return 0 end
+  local n = 0
+  local function take(row) for _, k in pairs(row and type(row.z) == "table" and row.z or {}) do n = n + num(k) end end
+  for _, row in pairs(x.months) do take(row) end
+  take(x.all)
   return n
 end
 

@@ -38,6 +38,16 @@ function Vows.Status(v)
   return "held"
 end
 
+-- Vows that still matter: held, in question, or owing a penance. What is kept, absolved or cleared is history.
+function Vows.Standing(name)
+  local out = {}
+  for _, v in ipairs(Vows.Of(name)) do
+    local s = Vows.Status(v)
+    if (s == "held" and not (v.d.implicit and ns.Now() >= (v.d.till or 0) + 86400)) or s == "awaiting" or s == "penance" then out[#out + 1] = v end
+  end
+  return out
+end
+
 -- A vow broken and not yet absolved darkens the shard. A doubt does not, until it is ruled broken;
 -- a breach the shard saw itself does at once.
 function Vows.Darkens(v)
@@ -112,7 +122,7 @@ function Vows.Breach(key, evidence, doubtful)
   if not doubtful then ns.Fire("DEED", "broke:" .. d.vow, key) end
   if doubtful then
     ns.Announce("Your Shieldshard flickers: the Vow of " .. def.name .. " is brought before the Inquisitor.", 1, 0.75, 0.3, "warn")
-    ns.Print(evidence .. " Give your account in the Shieldshard (My Shard), or confess if you broke it.")
+    ns.Print(evidence .. " Give your account in the Shieldshard (Service Record, Vows), or confess if you broke it.")
   else
     ns.Announce("Your Shieldshard goes dark. The Vow of " .. def.name .. " is broken.", 1, 0.3, 0.25, "dark")
     ns.Print(evidence .. " Confess it in the Shieldshard for the lighter penance.")
@@ -204,7 +214,7 @@ function Vows.Docket()
 end
 
 function Vows.PrintMine()
-  local list = Vows.Of(ns.PlayerName())
+  local list = Vows.Standing(ns.PlayerName())
   if #list == 0 then ns.Print("You hold no vows.") return end
   for _, v in ipairs(list) do
     local def = R.VOW[v.d.vow]
@@ -295,6 +305,7 @@ local function checkTabard()
 end
 Vows._CheckTabard = checkTabard
 
+local judged
 local function onEvent(_, event, ...)
   if event == "TAXIMAP_OPENED" then
     if Vows.Active("road") then
@@ -302,7 +313,7 @@ local function onEvent(_, event, ...)
       ns.Announce("The Vow of the Road: you walk. The shard closed the flight map.", 1, 0.75, 0.3)
     end
   elseif event == "PLAYER_CONTROL_LOST" then
-    if C_Timer then C_Timer.After(1, checkTaxi) else checkTaxi() end
+    if C_Timer then C_Timer.After(1, function() judged(checkTaxi) end) else checkTaxi() end
   elseif event == "AUCTION_HOUSE_SHOW" then
     local key = Vows.Active("poverty")
     if key then
@@ -312,7 +323,7 @@ local function onEvent(_, event, ...)
       if C_Timer then
         C_Timer.After(3, function()
           if AuctionFrame and AuctionFrame:IsShown() or (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then
-            Vows.Breach(key, "You used the auction house.")
+            judged(Vows.Breach, key, "You used the auction house.")
           end
         end)
       end
@@ -361,7 +372,15 @@ local function onEvent(_, event, ...)
     end
   end
 end
-watchFrame:SetScript("OnEvent", onEvent)
+-- While practicing, what the game tells of is still judged by the true record.
+judged = function(fn, ...)
+  if ns.practice then return ns.Practice.Real(fn, ...) end
+  return fn(...)
+end
+watchFrame:SetScript("OnEvent", function(self, event, ...)
+  if ns.practice and event == "UNIT_AURA" and not (IsMounted and IsMounted()) then return end
+  judged(onEvent, self, event, ...)
+end)
 Vows._OnEvent = onEvent
 
 local WATCH = {
@@ -376,6 +395,7 @@ local WATCH = {
 
 -- Listen only for what my held vows need. Logging out is always watched (Vigilance).
 function Vows.ArmWatchers()
+  if ns.practice then return end -- made-up vows bind no one
   watchFrame:UnregisterAllEvents()
   pcall(watchFrame.RegisterEvent, watchFrame, "PLAYER_LOGOUT")
   for vowKey, events in pairs(WATCH) do
@@ -413,6 +433,7 @@ ns.On("DATA_READY", function()
   Vows.ArmWatchers()
   if C_Timer then
     C_Timer.NewTicker(30, function()
+      if ns.practice then return end
       Vows.CheckKept()
       if Vows.Active("tabard") then checkTabard() end
       if Vows.Active("humility") then checkMount() end
@@ -445,7 +466,7 @@ ns.On("ROW_ARRIVED", function(coll, key, sender)
     local d = ns.Data.Get("vows", key)
     if d and (d.state == "doubt" or d.state == "broken") and (judge or d.confessed) and (ns.Now() - (d.at or 0)) < 600 then
       ns.Print(ns.Name(d.owner) .. "'s Vow of " .. R.VOW[d.vow].name .. " is before you" ..
-        (d.confessed and " (confessed)." or ".") .. (judge and " See the Inquisitor tab." or " See the Confessional tab."))
+        (d.confessed and " (confessed)." or ".") .. " See Officer, Cases.")
     elseif d and d.penanceDone and (ns.Now() - (d.penanceAt or 0)) < 600 then
       ns.Print(ns.Name(d.owner) .. " has done their penance and awaits absolution.")
     end

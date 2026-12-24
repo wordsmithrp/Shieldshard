@@ -1,7 +1,6 @@
 -- Shieldshard: what Grace buys. Offerings are honor, scenes and a say in things, never power; absolution is
 -- never for sale, and no one hands Grace to another. Grace.Spend keeps everyone above what their rank asks.
 --   intentions { who, shrine, text, at }      hunts { who, foe, at, till }
---   goals { name, need, by, at, closed }      gifts { who, goal, n, at }
 --   verses { who, shrine, text, at }          questions { who, text, at, asked }
 local ADDON, ns = ...
 local R = ns.Rules
@@ -85,13 +84,13 @@ ns.On("KILL_CLAIMED", function(foe) quarry(foe, true, true) end)
 function T.Feasts()
   local out = {}
   for _, c in ipairs(ns.Herald.Calls(7)) do
-    if c.d.kind == "feast" and not c.d.credited and not ns.Grace.Settled("endowed", c.key) then out[#out + 1] = c end
+    if c.d.kind == "feast" and not c.d.credited and not c.d.cleared and not ns.Grace.Settled("endowed", c.key) then out[#out + 1] = c end
   end
   return out
 end
 function T.Endow(callKey)
   local d = ns.Data.Get("calls", callKey)
-  if not d or d.kind ~= "feast" or d.credited then return false, "Choose a feast that hasn't been held yet." end
+  if not d or d.kind ~= "feast" or d.credited or d.cleared then return false, "Choose a feast that hasn't been held yet." end
   if ns.Grace.Settled("endowed", callKey) then return false, "That feast already has its host." end
   local ok, why = ns.Grace.Spend("endowed", callKey, d.text)
   if ok then ns.Data.Chronicle("offering", me() .. " endows the feast (" .. (d.text or "") .. ") and is its host. Everyone who comes earns the more for it.") end
@@ -134,54 +133,90 @@ ns.On("DEBT_SETTLED", function(key, d, foe)
 end)
 
 ----------------------------------------------------------------------
--- The common chest
+-- The common chest: gold, tithed to the Almoner toward a goal.
+--   coffers { name, need (gold), by, at, closed }
+--   pledges ["coffer#member"] = { coffer, who, n (gold promised), paid (copper received), at }
+-- The Almoner or the High Clerist sets the goal. A member pledges, then mails the gold; their shard sees it sent and
+-- marks it paid. Gold given by hand is marked by the Almoner. A pledge unpaid is held against no one.
+-- (Before 0.28.1 the chest took Grace, in `goals` and `gifts`. Those rows are kept, unseen.)
 ----------------------------------------------------------------------
-function T.Goals(all)
-  local out = {}
-  for key, d in ns.Data.Each("goals") do
-    if all or not d.closed then
-      local g = { key = key, d = d, have = 0, by = {} }
-      for _, x in ns.Data.Each("gifts") do
-        if x.goal == key then g.have = g.have + x.n; g.by[ns.Name(x.who)] = (g.by[ns.Name(x.who)] or 0) + x.n end
-      end
-      out[#out + 1] = g
+R.COFFER_MOST = 100000
+function T.KeepsChest(name) return ns.IsHighClerist(name) or ns.Data.HoldsOffice(name, "almoner") end
+-- Who receives tithes: the Almoner, or the High Clerist while there is none.
+function T.Almoner()
+  local a = ns.Data.OfficeHolder("almoner")
+  if a then return ns.Name(a) end
+  for _, n in ipairs(ns.rosterList) do if ns.IsHighClerist(n) then return n end end
+end
+
+local function whole(v, lo, hi) return type(v) == "number" and v == math.floor(v) and v >= lo and v <= hi end
+function T.ValidCoffer(b, d) return T.KeepsChest(b) and d.name ~= "" and #d.name <= 80 and whole(d.need, 1, R.COFFER_MOST) end
+function T.ValidPledge(b, d, key)
+  return key == d.coffer .. "#" .. ns.NameKey(d.who) and (ns.NameKey(b) == ns.NameKey(d.who) or T.KeepsChest(b))
+    and whole(d.n, 0, R.COFFER_MOST) and whole(d.paid, 0, R.COFFER_MOST * 10000)
+end
+
+-- The goal that stands now: { key, d, got (copper), promised (gold), by = { pledges, most given first }, mine }
+function T.Coffer()
+  local key, d
+  for k, x in ns.Data.Each("coffers") do if not x.closed and (not d or x.at > d.at) then key, d = k, x end end
+  if not d then return nil end
+  local c = { key = key, d = d, got = 0, promised = 0, by = {} }
+  for _, p in ns.Data.Each("pledges") do
+    if p.coffer == key then
+      c.got = c.got + p.paid
+      c.promised = c.promised + math.max(p.n, math.floor(p.paid / 10000))
+      c.by[#c.by + 1] = p
+      if ns.SameName(p.who, me()) then c.mine = p end
     end
   end
-  table.sort(out, function(a, b) return (a.d.at or 0) < (b.d.at or 0) end)
-  return out
+  table.sort(c.by, function(a, b) if a.paid ~= b.paid then return a.paid > b.paid end if a.n ~= b.n then return a.n > b.n end return a.who < b.who end)
+  c.full = c.got >= d.need * 10000
+  return c
 end
-function T.SetGoal(name, need)
-  if not ns.IsHighClerist(me()) then return false, "The High Clerist sets the Order's goals." end
+
+function T.SetCoffer(name, need)
+  if not T.KeepsChest(me()) then return false, "The Almoner or the High Clerist sets the goal." end
+  if T.Coffer() then return false, "Close the goal that stands first." end
   name, need = ns.Clean(name or "", 80), tonumber(need)
-  if name == "" then return false, "Name the goal." end
-  if not need or need < 10 or need > 5000 or need ~= math.floor(need) then return false, "Between 10 and 5000 Grace." end
-  local ok = ns.Data.Put("goals", ns.NewId(), { name = name, need = need, by = me(), at = ns.Now() })
-  if ok then ns.Data.Chronicle("chest", "The common chest is opened toward " .. name .. " (" .. need .. " Grace).") end
+  if name == "" then return false, "Say what the gold is for." end
+  if not need or not whole(need, 1, R.COFFER_MOST) then return false, "How much gold? A whole number, " .. R.COFFER_MOST .. " at most." end
+  local ok = ns.Data.Put("coffers", ns.NewId(), { name = name, need = need, by = me(), at = ns.Now() })
+  if ok then ns.Data.Chronicle("chest", "The common chest is opened toward " .. name .. ": " .. need .. " gold.") end
   return ok
 end
-function T.CloseGoal(key)
-  local d = ns.Data.Get("goals", key)
-  if not d or not ns.IsHighClerist(me()) then return false end
-  local c = {}
-  for k, v in pairs(d) do c[k] = v end
-  c.closed = ns.Now()
-  return ns.Data.Put("goals", key, c)
+function T.CloseCoffer()
+  local c = T.Coffer()
+  if not c or not T.KeepsChest(me()) then return false, "The Almoner or the High Clerist closes it." end
+  local d = {}
+  for k, v in pairs(c.d) do d[k] = v end
+  d.closed = ns.Now()
+  return ns.Data.Put("coffers", c.key, d)
 end
-function T.Give(key, n)
+
+local function write(c, who, changes)
+  local key = c.key .. "#" .. ns.NameKey(who)
+  local have = ns.Data.Get("pledges", key) or { n = 0, paid = 0 }
+  return ns.Data.Put("pledges", key, { coffer = c.key, who = ns.Name(who), n = changes.n or have.n, paid = have.paid + (changes.paid or 0), at = ns.Now() })
+end
+function T.PledgeTithe(n)
+  local c = T.Coffer()
   n = tonumber(n)
-  local d = ns.Data.Get("goals", key)
-  if not d or d.closed then return false, "That chest is closed." end
-  local most = R.SOURCES.chest.most
-  if not n or n ~= math.floor(n) or n < 1 or n > most then return false, "Between 1 and " .. most .. " Grace." end
-  local before = 0
-  for _, g in ipairs(T.Goals()) do if g.key == key then before = g.have end end
-  if before >= d.need then return false, "The chest is already full." end
-  local ok, why = ns.Grace.Spend("chest", key, d.name, n)
-  if not ok then return false, why end
-  ns.Data.Put("gifts", ns.NewId(), { who = me(), goal = key, n = n, at = ns.Now() })
-  if before + n >= d.need then
-    ns.Announce("The common chest is full: " .. d.name .. "!", 1, 0.9, 0.55, "holy")
-    ns.Data.Chronicle("chest", "The common chest is full: " .. d.name .. ". " .. me() .. " gave the last of it.")
+  if not c then return false, "No goal is set." end
+  if not n or not whole(n, 0, R.COFFER_MOST) then return false, "How much gold? A whole number." end
+  return write(c, me(), { n = n })
+end
+-- Gold has reached the Almoner: mine by mail, or another's marked by their hand.
+function T.PayTithe(copper, who)
+  local c = T.Coffer()
+  copper = math.floor(tonumber(copper) or 0)
+  if not c or copper <= 0 then return false end
+  who = who or me()
+  if not ns.SameName(who, me()) and not T.KeepsChest(me()) then return false end
+  if not write(c, who, { paid = copper }) then return false end
+  if not c.full and c.got + copper >= c.d.need * 10000 then
+    ns.Announce("The common chest is full: " .. c.d.name .. "!", 1, 0.9, 0.55, "holy")
+    ns.Data.Chronicle("chest", "The common chest is full: " .. c.d.need .. " gold toward " .. c.d.name .. ".")
   end
   return true
 end

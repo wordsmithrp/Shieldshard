@@ -3,7 +3,8 @@
 --   * the Rite of Lighting: one member at a dark shrine
 --   * the Rite of Cleansing: two members at a desecrated shrine, line and answer
 --   * call and response: one leads, everyone who joins answers
--- The rite is its own timer: each line unlocks R.RITE_GATE seconds after the last. The game lets an addon
+-- The rite is its own timer: each line unlocks R.RITE_GATE seconds after the last (at Vespers
+-- and Compline). The game lets an addon
 -- speak in the world only on the player's own press, so every line is one press, and no one speaks for another.
 -- Under the Vow of Silence every line becomes an emote, so prayer never breaks the vow.
 -- Shards sharing a rite tell each other only which line was spoken, never what is said in chat.
@@ -27,6 +28,7 @@ local function silent() return ns.Vows and ns.Vows.Active and ns.Vows.Active("si
 Rites.Silent = silent
 
 local function say(step)
+  if ns.practice then if step.text then ns.Print("|cffb9a7e0(practice)|r " .. step.text) end return end
   if step.kneel and DoEmote then pcall(DoEmote, "KNEEL") end
   if step.stand and DoEmote then pcall(DoEmote, "STAND") end
   if not SendChatMessage or not step.text then return end
@@ -36,9 +38,21 @@ local function say(step)
   else pcall(SendChatMessage, step.text, step.how or "SAY") end
 end
 
+-- The Oath in whole sentences. If the Oath is ever rewritten and the counts no longer fit, its lines as they are.
+function Rites.OathSentences()
+  local out, i = {}, 0
+  for _, n in ipairs(R.OATH_SENTENCES) do
+    if i + n > #R.OATH then return R.OATH end
+    out[#out + 1] = table.concat(R.OATH, " ", i + 1, i + n):gsub(",$", ".")
+    i = i + n
+  end
+  return i == #R.OATH and out or R.OATH
+end
+
 -- The Oath's lines, "May it be so", and the cry. `turns`: two voices trade the lines and share the ending.
-local function oathSteps(steps, turns)
-  for i, l in ipairs(R.OATH) do
+-- `old`: line by line, for a rite shared with a shard from before 0.28.1.
+local function oathSteps(steps, turns, old)
+  for i, l in ipairs(old and R.OATH or Rites.OathSentences()) do
     steps[#steps + 1] = { text = l, who = turns and (i % 2 == 1 and "L" or "S") or nil }
   end
   return steps
@@ -49,8 +63,10 @@ local function ending(steps, both)
   return steps
 end
 
+
 function Rites.OathScript()
-  local s = ending(oathSteps({}))
+  local s = oathSteps({})
+  ending(s)
   s[1].kneel = true
   return s
 end
@@ -72,7 +88,7 @@ function Rites.LightingScript(key)
 end
 
 -- `fell`: the leader is the one who fell here
-function Rites.CleansingScript(slayer, fell)
+function Rites.CleansingScript(slayer, fell, old)
   local s = {}
   slayer = slayer and slayer ~= "" and slayer or "the Horde"
   for _, l in ipairs(R.CLEANSING) do
@@ -80,7 +96,7 @@ function Rites.CleansingScript(slayer, fell)
     s[#s + 1] = { who = l[1], text = (text:gsub("%%s", function() return slayer end)) }
   end
   s[1].kneel, s[2].kneel, s[9].stand, s[10].stand = true, true, true, true
-  return ending(oathSteps(s, true), true)
+  return ending(oathSteps(s, true, old), true)
 end
 
 ----------------------------------------------------------------------
@@ -347,6 +363,7 @@ function Rites.Bells()
   if not (ns.settings and ns.settings.prayerPrompt) or not ns.char then return end
   local hour = ns.Deeds and ns.Deeds.CurrentHour()
   if not hour or rite then return end
+  if ns.practice then ns.Practice.Stop("The bells ring for " .. hour.name .. ".") end
   ns.char.prayerPrompted = ns.char.prayerPrompted or {}
   local k = date("%Y-%m-%d") .. hour.name
   if ns.char.prayerPrompted[k] then return end
@@ -358,7 +375,7 @@ function Rites.Bells()
   ns.Sound("bell")
   if C_Timer then C_Timer.After(3, function() ns.Sound("bell") end) end
   Rites.OpenOath(hour.name, "The bells ring for " .. hour.name .. ". Kneel where you stand and speak the Oath. "
-    .. "Finished at a wayshrine or a holy place, it keeps the hours of prayer.", hour)
+    .. "Wherever you are, it is heard.", hour)
 end
 
 ----------------------------------------------------------------------
@@ -370,14 +387,11 @@ function Rites.Light(key)
   if not st.active then return false, st.def.name .. " is not among this season's shrines." end
   if st.desecrated then return Rites.Cleanse(key) end
   local me = ns.PlayerName()
-  local rel = ns.War.Relic()
-  local bearer = rel.state == "borne" and ns.SameName(rel.bearer or "", me)
   local note = "Kneel and speak. The shrine is lit on the last cry; stay near it until then."
   if ns.War.RelicLost() then note = "|cffd09050The Grail is in Horde hands: your rite earns Grace, but no shrine lights until it's home.|r"
-  elseif ns.Vows.IsPenitent(me) then note = "|cffd09050You are under penance: your rite earns Grace, but it won't light the shrine.|r"
-  elseif bearer then note = note .. " You bear the Grail: the lines come twice as fast." end
+  elseif ns.Vows.IsPenitent(me) then note = "|cffd09050You are under penance: your rite earns Grace, but it won't light the shrine.|r" end
   begin({ kind = "light", title = st.def.name, note = note, shrine = key, steps = Rites.LightingScript(key),
-    gate = bearer and R.RITE_GATE_BEARER or R.RITE_GATE, done = function() ns.Shrines.Lit(key) end })
+    done = function() ns.Shrines.Lit(key) end })
   return true
 end
 
@@ -405,7 +419,7 @@ function Rites.AskSecond()
   rite.nextAt, rite.idle = clock() + 15, clock()
   rite.note = "It takes two. Everyone with the shard in this zone is asked to stand as your second" ..
     (#names == 0 and ". |cffd09050The shard hears no one near.|r" or " (" .. #names .. " heard near).")
-  ns.Comm.ToNames({ op = "RO", id = rite.id, k = "cleanse", sh = rite.shrine, f = rite.foe, me = rite.fell or nil }, names)
+  ns.Comm.ToNames({ op = "RO", id = rite.id, k = "cleanse", sh = rite.shrine, f = rite.foe, me = rite.fell or nil, s = 2 }, names)
   refresh()
   return true
 end
@@ -418,7 +432,7 @@ ns.Comm.NEAR.RO = function(sender, msg)
       if def then ns.Print(ns.Name(sender) .. " calls for a second to cleanse " .. def.name .. ". Go there, and they can ask again.") end
       return
     end
-    offers[msg.id] = { from = ns.Name(sender), sh = msg.sh, foe = type(msg.f) == "string" and ns.Clean(msg.f, 80) or nil, fell = msg.me and true, t = clock() }
+    offers[msg.id] = { from = ns.Name(sender), sh = msg.sh, foe = type(msg.f) == "string" and ns.Clean(msg.f, 80) or nil, fell = msg.me and true, old = msg.s ~= 2, t = clock() }
     if ns.UI and ns.UI.OfferRite then
       ns.UI.OfferRite("The Rite of Cleansing", ns.Name(sender) .. " kneels at " .. R.SHRINE[msg.sh].name ..
         " to cleanse it, and it takes two. Will you stand as second? You give " .. R.CLEANSE_GRACE .. " Grace, half the offering.",
@@ -443,9 +457,9 @@ function Rites.Second(id)
   if not can then return false, why end
   if ns.Shrines.Here() ~= o.sh then return false, "Come closer to the shrine." end
   begin({ kind = "cleanse", id = id, title = "The Cleansing of " .. R.SHRINE[o.sh].name, shrine = o.sh, role = "S", partner = o.from, waiting = true,
-    note = "You stand as second to " .. o.from .. ". Your lines are blue.", steps = Rites.CleansingScript(o.foe, o.fell),
+    note = "You stand as second to " .. o.from .. ". Your lines are blue.", steps = Rites.CleansingScript(o.foe, o.fell, o.old),
     done = function(r) ns.Shrines.Cleansed(o.sh, r) end })
-  tell({ op = "RJ" })
+  tell({ op = "RJ", s = 2 })
   return true
 end
 
@@ -462,6 +476,7 @@ ns.Comm.NEAR.RJ = function(sender, msg)
   if rite.partner and ns.NameKey(rite.partner) ~= ns.NameKey(sender) then
     return ns.Comm.ToNames({ op = "RX", id = msg.id, why = "another stands as second" }, { sender })
   end
+  if msg.s ~= 2 then rite.steps = Rites.CleansingScript(rite.foe, rite.fell, true) end
   rite.partner, rite.waiting, rite.idle, rite.nextAt = ns.Name(sender), nil, clock(), 0
   rite.note = rite.partner .. " stands as your second. Your lines are gold, theirs blue, and the last two are spoken together."
   tell({ op = "RS" })

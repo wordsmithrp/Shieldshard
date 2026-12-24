@@ -12,7 +12,7 @@ ns.Rules = R
 ----------------------------------------------------------------------
 R.RANKS = {
   { key = "confrater", name = "Confrater", match = { "confrater", "associate", "alt" } },
-  { key = "pilgrim", name = "Pilgrim", match = { "pilgrim", "wayfarer", "initiate", "recruit" } },
+  { key = "pilgrim", name = "Wayfarer", match = { "pilgrim", "wayfarer", "initiate", "recruit" } },
   { key = "companion", name = "Companion", match = { "companion", "fellow" }, grace = 5, rites = { "firstblood" } },
   { key = "sworn", name = "Sworn", match = { "sworn" }, grace = 15, rites = { "oath" }, needsVow = true },
   { key = "shieldbearer", name = "Reeve", match = { "reeve", "shieldbearer", "shield bearer", "huscarl" }, grace = 40, rites = { "vigil", "catechism" } },
@@ -50,7 +50,7 @@ R.RITES = {
   { key = "oath", name = "The Oath", desc = "sworn before the High Clerist or a Preceptor and two witnesses" },
   { key = "vigil", name = "Vigil of Arms", desc = "a completed vigil" },
   { key = "catechism", name = "The Catechism", desc = "examination on the Rule, the vows and Saint Mara" },
-  { key = "marks", name = "Pilgrim's marks", desc = "prayer at six lit shrines" },
+  { key = "marks", name = "Pilgrim's marks", desc = "the Oath said at six lit shrines" },
   { key = "accolade", name = "The Accolade", desc = "knighted before the High Clerist" },
 }
 R.RITE = {}
@@ -62,7 +62,8 @@ R.OFFICES = {
   { key = "hospitaller", name = "Confessor" }, -- guides the penitent, receives confessions
   { key = "almoner", name = "Almoner" },
   { key = "herald", name = "Herald" },
-  { key = "marshal", name = "Marshal of the Road" },
+  { key = "marshal", name = "Marshal of the Road" }, -- issues writs
+  { key = "loremaster", name = "Loremaster" }, -- writes the hidden pages and tells the campaigns
   { key = "relickeeper", name = "Grail-Keeper" },
 }
 
@@ -113,8 +114,8 @@ R.TABARD_ITEMS = { [5976] = true }
 
 -- Penances the Inquisitor may set (Rule, Section V).
 R.PENANCES = {
-  { key = "road", name = "The road penance", text = "Escort a Pilgrim safely through Hillsbrad or Arathi." },
-  { key = "alms", name = "The alms penance", text = "Give alms to the Almoner for the Order's Pilgrims." },
+  { key = "road", name = "The road penance", text = "Escort a Wayfarer safely through Hillsbrad or Arathi." },
+  { key = "alms", name = "The alms penance", text = "Give alms to the Almoner for the Order's Wayfarers." },
   { key = "blood", name = "The blood penance", text = "Slay honorable foes of the Horde on the north road." },
   { key = "vigil", name = "The vigil penance", text = "Keep a full vigil at a wayshrine alone." },
   { key = "silent", name = "The silent penance", text = "Take the Vow of Silence for a set time." },
@@ -148,7 +149,7 @@ R.SOURCES = {
   -- in service
   raise     = { kind = "service", name = "Raised a fallen brother or sister", pts = 1, cap = 5, by = "officer" },
   heal      = { kind = "service", name = "Healed or blessed Alliance travellers", pts = 1, cap = 3, by = "officer" },
-  equip     = { kind = "service", name = "Equipped a Pilgrim", pts = 2, cap = 2, by = "officer" },
+  equip     = { kind = "service", name = "Equipped a Wayfarer", pts = 2, cap = 2, by = "officer" },
   lowbie    = { kind = "service", name = "Grouped with lower-level members", pts = 1, cap = 3, by = "officer" },
   writ      = { kind = "service", name = "Completed a writ", pts = 3, cap = 2, by = "officer" },
   -- in devotion
@@ -178,21 +179,25 @@ R.SOURCES = {
   muster    = { kind = "fellowship", name = "Answered the muster horn", pts = 2, cap = 2, by = "officer" },
   moot      = { kind = "fellowship", name = "Attended a moot", pts = 1, cap = 2, by = "officer" },
   sortie    = { kind = "fellowship", name = "Survived a sortie with a shield-sibling", pts = 1, cap = 3, by = "officer" },
-  sponsor   = { kind = "fellowship", name = "Sponsored Pilgrim promoted", pts = 3, cap = 1, by = "officer" },
+  sponsor   = { kind = "fellowship", name = "Sponsored Wayfarer promoted", pts = 3, cap = 1, by = "officer" },
   -- by recognition
   raised    = { kind = "service", name = "Raised a fallen brother or sister (seen by the shard)", pts = 1, cap = 5, by = "self" },
   lowbied   = { kind = "service", name = "Rode with lower-level members", pts = 1, cap = 3, by = "self" },
   defended  = { kind = "war", name = "Defended an Alliance traveller outside the Order", pts = 2, cap = 3, by = "self" },
   marked    = { kind = "devotion", name = "Earned a pilgrim's mark", pts = 2, cap = 3, by = "self" },
   sortied   = { kind = "fellowship", name = "Survived a sortie with a shield-sibling", pts = 1, cap = 3, by = "self" },
-  sponsorrise = { kind = "fellowship", name = "A Pilgrim you sponsored rose in rank", pts = 3, cap = 1, by = "self" },
+  sponsorrise = { kind = "fellowship", name = "A Wayfarer you sponsored rose in rank", pts = 3, cap = 1, by = "self" },
   yielded   = { kind = "war", name = "Spared a foe who yielded", pts = 2, cap = 3, by = "self" },
   shrineheld = { kind = "war", name = "Held a wayshrine against the Horde", pts = 2, cap = 2, by = "self" },
   outnumbered = { kind = "war", name = "Won a fight while outnumbered", pts = 2, cap = 2, by = "self" },
   road      = { kind = "war", name = "Kept the road", pts = 1, cap = 5, by = "self" },
   healed    = { kind = "service", name = "Healed or blessed a traveller outside the Order", pts = 1, cap = 2, by = "self" },
-  equipped  = { kind = "service", name = "Equipped a Pilgrim", pts = 2, cap = 2, by = "self" },
+  equipped  = { kind = "service", name = "Equipped a Wayfarer", pts = 2, cap = 2, by = "self" },
   tithed    = { kind = "devotion", name = "Tithed to the Almoner", pts = 1, cap = 2, by = "self" },
+  answered  = { kind = "service", name = "Answered a writ", pts = 2, cap = 3, by = "self" },
+  -- one row a week for each member, holding all that has reached them (War.lua)
+  grailshare = { kind = "recognition", name = "The Grail's light, through its bearer", pts = 0, cap = 1, by = "self", var = 1, most = 5 },
+  chapter   = { kind = "service", name = "Lent a hand to our story", pts = 3, cap = 2, by = "self" },
   prayed    = { kind = "devotion", name = "Kept the hours of prayer", pts = 1, cap = 5, by = "self" },
   commend   = { kind = "recognition", name = "Commended by an officer", pts = 2, cap = 3, by = "officer" },
   favor     = { kind = "recognition", name = "Token of Favor", pts = 1, cap = 3, by = "peer" },
@@ -272,8 +277,8 @@ R.FADE_RATE = 0.10
 -- member hasn't earned (in all, after sins), and fresh sins and broken vows still count against them.
 R.FLOOR_MAX = 500
 
-R.DEBT_HOURS = 24          -- how long a fallen member has to declare a Blood Debt (once declared it stands until ended)
-R.OLD_DEBT_DAYS = 30       -- an open debt this old is an Old Debt
+R.DEBT_HOURS = 24          -- how long a fallen member has to declare a Blood Debt (once declared it stands R.DEBT_DAYS)
+R.DEBT_DAYS = 30           -- a declared debt left unpaid this long lapses
 
 ----------------------------------------------------------------------
 -- Wayshrines (Rule, Section VII). Officers place each one by standing on the spot in game.
@@ -311,8 +316,7 @@ end })
 R.SHRINE_RADIUS = 40   -- yards: how close counts as "at the shrine" (a rite breaks past this + 5)
 R.LIGHT_DAYS = 7       -- a lit shrine fades over this many days
 -- The Oath is the vigil: each line of a rite unlocks this many seconds after the last.
-R.RITE_GATE = 10
-R.RITE_GATE_BEARER = 5 -- for the Grail's bearer, lighting a shrine
+R.RITE_GATE = 7
 R.RITE_IDLE = 300      -- a rite left this long with nothing spoken is broken
 R.AMEN = "May it be so."
 R.WARCRY = "For the Knights of the Road!"
@@ -381,8 +385,10 @@ R.RELIC_GRACE = 40     -- Grace needed to carry it
 R.RELIC_BEAR_MINUTES = 60
 -- a bearer slain by someone the shard didn't see has this long to name them; the Grail goes with the name
 R.GRAIL_NAME_MINUTES = 60
--- The bearer relights a shrine in half the time (lighting only, not reconsecrating).
-R.RELIC_VIGIL_FACTOR = 0.5
+-- The Grail's light: each point of Grace its bearer earns against the Horde (these deeds) falls on every other
+-- member too, up to R.GRAIL_SHARE a week each. Laid up in keeping, it gives nothing.
+R.GRAIL_SHARE = 5
+R.GRAIL_DEEDS = { debt = true, anathema = true, yielded = true, declared = true, shrineheld = true, outnumbered = true, road = true, defended = true }
 -- While the Horde holds it, the whole Order suffers:
 --   * every deed's Grace counts for this share (recovering the Relic itself excepted)
 --   * every shrine goes dark, and none can be lit until it's home
@@ -488,39 +494,17 @@ R.LOWBIE_LEVELS = 5      -- "lower-level" means this many levels below you
 R.LOWBIE_MINUTES = 30    -- time riding together for one deed
 
 ----------------------------------------------------------------------
--- Chapters (Rule, Section XI): members belong to the chapter where their hearthstone is bound.
--- `binds` are lowercase words found in the hearthstone location.
-----------------------------------------------------------------------
-R.CHAPTERS = {
-  { key = "menethil", name = "Menethil Chapter", region = "Lordaeron",
-    binds = { "menethil harbor", "southshore", "hillsbrad", "refuge pointe", "arathi", "aerie peak", "hinterlands",
-      "chillwind", "light's hope", "plaguelands", "alterac", "strahnbrad", "tirisfal", "silverpine", "lordaeron" } },
-  { key = "anvilmar", name = "Anvilmar Chapter", region = "Khaz Modan",
-    binds = { "ironforge", "kharanos", "thunderbrew", "dun morogh", "anvilmar", "coldridge", "thelsamar", "loch modan",
-      "wetlands", "dun modr", "thorium point", "searing gorge", "morgan's vigil", "burning steppes", "badlands" } },
-  { key = "mother", name = "Mother Chapter", region = "Stormwind",
-    binds = { "stormwind", "goldshire", "lion's pride", "elwynn", "northshire", "lakeshire", "redridge", "sentinel hill",
-      "westfall", "darkshire", "duskwood", "nethergarde", "blasted lands", "booty bay", "stranglethorn", "rebel camp" } },
-  { key = "missionary", name = "Missionary Chapter", region = "Kalimdor",
-    binds = { "darnassus", "dolanaar", "teldrassil", "rut'theran", "auberdine", "darkshore", "astranaar", "ashenvale",
-      "theramore", "dustwallow", "nijel's point", "desolace", "feathermoon", "feralas", "talrendis", "everlook",
-      "winterspring", "gadgetzan", "tanaris", "ratchet", "barrens", "cenarion hold", "silithus", "thalanaar",
-      "stonetalon", "azshara", "un'goro", "marshal's refuge", "moonglade", "nighthaven" } },
-}
-R.NO_CHAPTER = "Unchaptered"
-
 -- Pilgrim's marks (Rule, Section VIII): one for each shrine a member has prayed at while it was active and
 -- lit. Any shrines will do, each counted once; this many complete the pilgrimage.
 R.MARKS_NEEDED = 6
 
-R.SPONSOR_GRACE = 15     -- Grace needed to sponsor a Pilgrim
+R.SPONSOR_GRACE = 15     -- Grace needed to sponsor a Wayfarer
 
 -- Epithets held by whoever leads in a deed (at least `min`), recalculated as the record changes.
 R.AUTO_EPITHETS = {
   { src = "debt", text = "the Avenger", min = 3, desc = "most Blood Debts settled" },
   { src = "vigilkept", text = "the Watchful", min = 3, desc = "most vigils kept" },
   { src = "defended", text = "Shield of the Road", min = 3, desc = "most travellers defended" },
-  { src = "worthy", text = "the Worthy", min = 2, desc = "most Worthy Foes defeated" },
 }
 
 -- The Roll of Honor (Honor.lua). Honor only: a title earns nothing.
@@ -530,12 +514,11 @@ R.HONORS = {
   { key = "avenger", text = "the Avenger", src = "debt", min = 3, desc = "Blood Debts settled" },
   { key = "watchful", text = "the Watchful", src = "vigilkept", min = 3, desc = "vigils kept" },
   { key = "shield", text = "Shield of the Road", src = "defended", min = 3, desc = "travellers defended" },
-  { key = "worthy", text = "the Worthy", src = "worthy", min = 2, desc = "Worthy Foes defeated" },
   { key = "merciful", text = "the Merciful", src = "yielded", min = 2, desc = "yielded foes spared" },
   { key = "lamplighter", text = "the Lamplighter", src = "lit", min = 3, desc = "shrines lit" },
   { key = "restorer", text = "the Restorer", src = "restored", min = 2, desc = "shrines cleansed" },
   { key = "raiser", text = "the Raiser", src = "raised", min = 3, desc = "fallen guildmates raised" },
-  { key = "openhand", text = "the Open Hand", src = "equipped", min = 2, desc = "Pilgrims equipped" },
+  { key = "openhand", text = "the Open Hand", src = "equipped", min = 2, desc = "Wayfarers equipped" },
   { key = "shepherd", text = "the Shepherd", src = "lowbied", min = 3, desc = "half hours riding with lower-level members" },
   { key = "oathkeeper", text = "Oathkeeper", src = "vowdays", min = 7, desc = "days under a kept vow" },
   { key = "outnumbered", text = "the Outnumbered", src = "outnumbered", min = 3, desc = "fights won against the odds" },
@@ -569,7 +552,7 @@ R.LAURELS = {
   { key = "ninesworn", text = "Nine-Sworn", desc = "kept each of the nine vows" },
   { key = "swift", text = "the Swift Answer", desc = "settled a Blood Debt within ten minutes of the death" },
   { key = "laststanding", text = "the Last Standing", desc = "won a fight after every grouped guildmate fell" },
-  { key = "godparent", text = "Godparent", desc = "sponsored three Pilgrims who rose in rank" },
+  { key = "godparent", text = "Godparent", desc = "sponsored three Wayfarers who rose in rank" },
   { key = "firstlight", text = "the First Light", desc = "first to light a new shrine" },
   { key = "twiceslain", text = "the Twice-Slain", desc = "slain twice by the same foe within an hour", wry = true },
 }
@@ -582,7 +565,7 @@ R.TALLY_WEEKS = 26         -- weekly tallies older than this are rolled into one
 R.FOE_TITLES = {
   { key = "grail", text = "the Grail-Thief", min = 1, desc = "took the Grail" },
   { key = "bridge", text = "the Bridge Troll", min = 3, top = true, desc = "slew the most members at the Thandol Span" },
-  { key = "pilgrims", text = "the Pilgrim-Eater", min = 3, top = true, desc = "slew the most Pilgrims" },
+  { key = "pilgrims", text = "the Wayfarer-Eater", min = 3, top = true, desc = "slew the most Wayfarers" },
   { key = "knights", text = "Knight's Bane", min = 3, top = true, desc = "slew the most Knights and officers" },
   { key = "shrines", text = "the Shrine-Breaker", min = 2, top = true, desc = "desecrated the most shrines" },
   { key = "unpaid", text = "the Unpaid", min = 2, top = true, desc = "owes the most Blood Debts" },
@@ -600,7 +583,6 @@ R.UNLOCKS = {
   { key = "rites", grace = 25, name = "Lead rites of call and response" },
   { key = "signs", grace = 30, name = "Place road signs that last three days" },
   { key = "verse", grace = 50, name = "Write a verse for a shrine (the High Clerist approves it)" },
-  { key = "squire", grace = 75, name = "Take a squire" },
   { key = "question", grace = 100, name = "Propose a question for the next Moot" },
 }
 R.UNLOCK = {}
@@ -614,8 +596,8 @@ R.BOUNTY_MAX = 15          -- the most a settled debt pays, whatever was pledged
 R.FLOOR_SHARE = 0.8
 R.PEACE_DAYS = 28          -- no one wavers this soon after a promotion
 R.WARN_DAYS = 14           -- "your light is dimming" this long before wavering
-R.LEAVE_DAYS = 28          -- the longest pilgrimage leave
-R.LEAVE_EVERY = 90         -- days between leaves (an officer may grant another)
+R.LEAVE_DAYS = 28          -- the longest sabbatical
+R.LEAVE_EVERY = 90         -- days between sabbaticals (an officer may grant another)
 
 R.SIGN_DAYS = 1
 R.SIGN_DAYS_LONG = 3
@@ -650,6 +632,8 @@ R.OATH = {
   "I walk the roads, and tarry not long in any place,",
   "and I will walk on, to the last.",
 }
+-- The Oath is said in whole sentences: how many of the lines above make each one.
+R.OATH_SENTENCES = { 3, 1, 1, 1, 2, 2, 2 }
 
 ----------------------------------------------------------------------
 -- Deeds the shard notices on its own (Deeds.lua)
@@ -658,7 +642,6 @@ R.YIELD_SECONDS = 120     -- a foe who yields and lives this long has been spare
 R.ROAD_ZONES = { ["Wetlands"] = true, ["Arathi Highlands"] = true, ["Hillsbrad Foothills"] = true,
   ["Alterac Mountains"] = true, ["Western Plaguelands"] = true }
 R.HOURS = { { name = "Vespers", hour = 18 }, { name = "Compline", hour = 21 } } -- server time; each lasts an hour
-R.PRAYER_PLACES = { "cathedral of light", "cathedral square", "hall of mysteries", "northshire abbey", "light's hope" }
 R.AUTO_CREDIT_MINUTES = 30 -- after a call, the caller's shard credits whoever is with them
 R.HELP_SPELLS = { "Heal", "Lesser Heal", "Greater Heal", "Flash Heal", "Renew", "Power Word: Shield", "Power Word: Fortitude",
   "Divine Spirit", "Holy Light", "Flash of Light", "Lay on Hands", "Blessing of", "Healing Touch", "Rejuvenation", "Regrowth",

@@ -1,7 +1,7 @@
 -- Shieldshard: deeds the shard notices on its own, with no officer needed.
 --   War        yielding (spared, or struck: a case for the Inquisitor), holding a shrine, winning while
 --              outnumbered, keeping the road
---   Service    healing or blessing travellers outside the Order, equipping a Pilgrim
+--   Service    healing or blessing travellers outside the Order, equipping a Wayfarer
 --   Devotion   tithing to the Almoner, keeping the hours of prayer
 --   Fellowship crediting attendance at musters and feasts (the caller's shard), and at the moot (a
 --              roll call; see Presiding.lua)
@@ -152,7 +152,7 @@ function Deeds.OnSpellDone(unit, castGUID)
 end
 
 ----------------------------------------------------------------------
--- Equipping a Pilgrim (a gift by trade: I give, they give nothing back)
+-- Equipping a Wayfarer (a gift by trade: I give, they give nothing back)
 ----------------------------------------------------------------------
 local trade -- { partner, giving, getting }
 
@@ -198,14 +198,15 @@ function Deeds.OnMailSent()
   local m = outgoing
   outgoing = nil
   if not m or (m.money or 0) <= 0 or not ready() then return end
-  local almoner = ns.Data.OfficeHolder("almoner")
-  if not almoner or not ns.SameName(m.to, almoner) then return end
+  local almoner = ns.Treasury.Almoner()
+  if not almoner or not ns.SameName(m.to, almoner) or ns.SameName(almoner, ns.PlayerName()) then return end
+  local toward = ns.Treasury.PayTithe(m.money) and ns.Treasury.Coffer()
   ns.Grace.Earn("tithed", nil, ns.FormatMoney and ns.FormatMoney(m.money) or tostring(m.money))
-  ns.Print("Your tithe is received by the Almoner.")
+  ns.Print("Your tithe is on its way to " .. ns.Short(almoner) .. (toward and (", toward " .. toward.d.name) or "") .. ".")
 end
 
 ----------------------------------------------------------------------
--- The hours of prayer: the Oath, spoken to its end at a shrine or holy place during Vespers or Compline
+-- The hours of prayer: the Oath, spoken to its end during Vespers or Compline, wherever one stands
 ----------------------------------------------------------------------
 function Deeds.CurrentHour()
   local h = GetGameTime and GetGameTime() or tonumber(date("%H"))
@@ -215,26 +216,33 @@ function Deeds.CurrentHour()
   return nil
 end
 
-local function atHolyPlace()
-  if ns.Shrines.Here() then return true end
-  local sub = ((GetSubZoneText and GetSubZoneText()) or ""):lower()
-  local zone = ((GetZoneText and GetZoneText()) or ""):lower()
-  for _, p in ipairs(R.PRAYER_PLACES) do
-    if sub:find(p, 1, true) or zone:find(p, 1, true) then return true end
-  end
-  return false
+-- The hours are kept by finishing the Oath anywhere at all, once an hour of prayer (Rites.lua).
+-- Each bell has a number, two to a day by the server's clock, so the shard knows when one was missed.
+local function serverDay(hourNow)
+  local t = ns.Now()
+  local off = ((hourNow - math.floor(t / 3600) % 24 + 36) % 24 - 12) * 3600
+  return math.floor((t + off) / 86400)
+end
+function Deeds.Bell(hour)
+  local place = 1
+  for i, x in ipairs(R.HOURS) do if x.name == hour.name then place = i end end
+  return serverDay(hour.hour) * #R.HOURS + place
+end
+-- The last bell that has rung and passed.
+function Deeds.LastBell()
+  local h = GetGameTime and GetGameTime() or tonumber(date("%H"))
+  local n = 0
+  for i, x in ipairs(R.HOURS) do if h > x.hour then n = i end end
+  return serverDay(h) * #R.HOURS + n
 end
 
-Deeds.AtHolyPlace = atHolyPlace
-
--- The hours are kept by finishing the Oath at a shrine or holy place (Rites.lua), once an hour of prayer.
 function Deeds.KeepHour(hour)
   if not ready() then return end
-  if not atHolyPlace() then ns.Print("You kept " .. hour.name .. " upon the road. At a wayshrine or a holy place it is counted.") return end
   ns.char.prayed = ns.char.prayed or {}
   local k = date("%Y-%m-%d") .. hour.name
   if ns.char.prayed[k] then return end
   ns.char.prayed[k] = true
+  ns.Fire("HOUR_KEPT", Deeds.Bell(hour), hour)
   ns.Grace.Earn("prayed", k, hour.name)
   ns.Announce("You keep " .. hour.name .. ". The Light hears.", 1, 0.9, 0.6, "holy")
 end
@@ -286,7 +294,7 @@ function Deeds.AutoCredit()
       for _, n in ipairs(ns.rosterList) do
         local info = ns.roster[n]
         if info.online and info.zone and info.zone ~= "" and info.zone == myZone then
-          if not d.chapter or ns.Fellowship.ChapterOf(n) == d.chapter then set[n] = true end
+          set[n] = true
         end
       end
       local ok, n = ns.Herald.Credit(c.key, set)

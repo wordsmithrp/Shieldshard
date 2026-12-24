@@ -101,10 +101,14 @@ end)
 function Witness.TickLowbie(minutes)
   if not ns.Data.Ready() or not ns.char then return end
   local myLevel = UnitLevel("player") or 1
-  local riding = false
+  local riding, learning = false, false
   for _, w in ipairs(Witness.Nearby()) do
-    if type(w.level) == "number" and w.level > 0 and w.level <= myLevel - R.LOWBIE_LEVELS then riding = true; break end
+    if type(w.level) == "number" and w.level > 0 then
+      if w.level <= myLevel - R.LOWBIE_LEVELS then riding = true elseif w.level >= myLevel + R.LOWBIE_LEVELS then learning = true end
+    end
   end
+  -- a writ counts the elder's minutes, and thanks the younger too
+  if riding or learning then ns.Fire("RODE_TOGETHER", minutes or 5, riding) end
   if not riding then return end
   ns.char.lowbieMin = (ns.char.lowbieMin or 0) + (minutes or 5)
   if ns.char.lowbieMin >= R.LOWBIE_MINUTES then

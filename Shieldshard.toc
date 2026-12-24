@@ -2,8 +2,8 @@
 ## Title: |cffe8d27aShieldshard|r
 ## Notes: The Shieldshard of the Knights of the Road: vows, penance, Grace, Anathema, Blood Debts and the Book of the Road. Syncs between brothers and sisters.
 ## Author: Gorm Anvilmar
-## Version: 0.23.1
-## X-Credits: Kill detection and some shared plumbing (events, roster, addon messages, serializer, minimap button) adapted from Ironforged by Firebird Bronze, with permission
+## Version: 0.28.3
+## X-Credits: Kill detection, reading the profession windows and some shared plumbing (events, roster, addon messages, serializer, minimap button) adapted from Ironforged by Firebird Bronze, with permission
 ## X-License: GPLv3
 ## SavedVariables: ShieldshardDB
 ## SavedVariablesPerCharacter: ShieldshardCharDB
@@ -14,6 +14,7 @@ Serializer.lua
 Rules.lua
 Data.lua
 Comm.lua
+Practice.lua
 Grace.lua
 Vows.lua
 War.lua
@@ -32,7 +33,23 @@ Treasury.lua
 Relics.lua
 Signs.lua
 Seal.lua
+Crafts.lua
+Rides.lua
+Goals.lua
+Writs.lua
+Pages.lua
+Campaigns.lua
+Arms.lua
 UI_Widgets.lua
+UI_Arms.lua
 UI_More.lua
+UI_Rides.lua
+UI_Writs.lua
+UI_Pages.lua
+UI_Crafts.lua
 UI_Main.lua
+UI_Board.lua
+UI_Tabs.lua
+UI_Campaigns.lua
+UI_Window.lua
 UI_Minimap.lua

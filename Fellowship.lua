@@ -1,6 +1,5 @@
--- Shieldshard: the Service Record (Rule, Section IX). Chapter, sponsor, shield-sibling, epithets and
+-- Shieldshard: the Service Record (Rule, Section IX). Sponsor, shield-sibling, epithets and
 -- pilgrim's marks. The shard fills in what it can see for itself:
---   * the chapter, assigned by an officer (or a Castellan, into or out of their own chapter)
 --   * pilgrim's marks, by praying at a shrine that is active and lit
 --   * sorties survived with a shield-sibling
 --   * a sponsored Pilgrim rising in rank
@@ -10,96 +9,6 @@ local Fellow = {}
 ns.Fellowship = Fellow
 
 local R = ns.Rules
-
-----------------------------------------------------------------------
--- Chapters
-----------------------------------------------------------------------
-function Fellow.ChapterFor(bind)
-  if type(bind) ~= "string" or bind == "" then return nil end
-  local b = bind:lower()
-  for _, c in ipairs(R.CHAPTERS) do
-    for _, w in ipairs(c.binds) do
-      if b:find(w, 1, true) then return c.key end
-    end
-  end
-  return nil
-end
-
-function Fellow.ChapterName(key)
-  for _, c in ipairs(R.CHAPTERS) do if c.key == key then return c.name end end
-  return R.NO_CHAPTER
-end
-
--- A member's chapter key, or nil when unchaptered. Chapters are assigned, not chosen.
-function Fellow.ChapterOf(name)
-  local d = ns.Data.Get("chapters", ns.NameKey(name))
-  if d and d.chapter and d.chapter ~= "none" then return d.chapter end
-  return nil
-end
-
--- May I assign this member to this chapter ("none" to release them)? true, or false and why not.
-function Fellow.MayAssign(name, chapter)
-  if ns.IAmOfficer() then return true end
-  local me = ns.PlayerName()
-  local cur = Fellow.ChapterOf(name)
-  if chapter ~= "none" then
-    if not ns.Data.HoldsOffice(me, "preceptor:" .. chapter) then return false, "Officers assign chapters; a Castellan only to their own." end
-    if cur then return false, ns.Short(name) .. " already belongs to the " .. Fellow.ChapterName(cur) .. ". An officer must move them." end
-    return true
-  end
-  if cur and ns.Data.HoldsOffice(me, "preceptor:" .. cur) then return true end
-  return false, "Only an officer, or the Castellan of their chapter, can release a member."
-end
-
--- Can I assign anyone at all? (officers, and any Castellan)
-function Fellow.CanAssignAny()
-  return ns.IAmOfficer() or #Fellow.Heads(ns.PlayerName()) > 0
-end
-
-function Fellow.Assign(name, chapter)
-  chapter = chapter or "none"
-  local ok, why = Fellow.MayAssign(name, chapter)
-  if not ok then return false, why end
-  if (Fellow.ChapterOf(name) or "none") == chapter then return true end
-  local me = ns.PlayerName()
-  local put = ns.Data.Put("chapters", ns.NameKey(name), { who = name, chapter = chapter, by = me, at = ns.Now() })
-  if not put then return false, "The shard would not write it." end
-  if chapter == "none" then
-    ns.Data.Chronicle("chapter", ns.Name(name) .. " was released from their chapter by " .. ns.Name(me) .. ".")
-  else
-    ns.Data.Chronicle("chapter", ns.Name(name) .. " was assigned to the " .. Fellow.ChapterName(chapter) .. " by " .. ns.Name(me) .. ".")
-  end
-  return true
-end
-
-function Fellow.Members(chapter)
-  local out = {}
-  for _, n in ipairs(ns.rosterList) do
-    if Fellow.ChapterOf(n) == chapter then out[#out + 1] = n end
-  end
-  return out
-end
-
--- Each chapter's Castellan is an office the High Clerist appoints ("preceptor:<chapter>").
-function Fellow.PreceptorOf(chapter)
-  return ns.Data.OfficeHolder("preceptor:" .. tostring(chapter))
-end
-
-function Fellow.SetPreceptor(chapter, name)
-  if not ns.IsHighClerist(ns.PlayerName()) then return false, "The High Clerist appoints the Castellans." end
-  local ok = ns.Data.SetOffice("preceptor:" .. chapter, name)
-  if ok and name then ns.Data.Chronicle("office", ns.Name(name) .. " is made Castellan of the " .. Fellow.ChapterName(chapter) .. ".") end
-  return ok
-end
-
--- Chapters this member heads.
-function Fellow.Heads(name)
-  local out = {}
-  for _, c in ipairs(R.CHAPTERS) do
-    if ns.Data.HoldsOffice(name, "preceptor:" .. c.key) then out[#out + 1] = c.key end
-  end
-  return out
-end
 
 function Fellow.Profile(name)
   return ns.Data.Get("profiles", ns.NameKey(name))
@@ -111,16 +20,11 @@ function Fellow.UpdateProfile()
   local me = ns.PlayerName()
   local bind = GetBindLocation and GetBindLocation() or nil
   if ns.IsSecret(bind) then bind = nil end
-  -- the profile carries the assigned chapter, so shards older than 0.19.0 show it too
-  local chapter = Fellow.ChapterOf(me)
   local old = Fellow.Profile(me)
   if ns.RankStep(me) == 0 then return end -- the roster isn't here yet
-  local row = ns.Keeping.NoteRank({ who = me, bind = bind, chapter = chapter, at = ns.Now() }, old)
-  if old and old.bind == bind and old.chapter == chapter and old.rank == row.rank then return end
+  local row = ns.Keeping.NoteRank({ who = me, bind = bind, at = ns.Now() }, old)
+  if old and old.bind == bind and old.chapter == nil and old.rank == row.rank then return end
   ns.Data.Put("profiles", ns.NameKey(me), row)
-  if old and old.chapter ~= chapter then
-    ns.Print(chapter and ("You are assigned to the " .. Fellow.ChapterName(chapter) .. ".") or "You are released from your chapter.")
-  end
 end
 
 ----------------------------------------------------------------------
@@ -150,7 +54,7 @@ function Fellow.CanSponsor(name)
   return true
 end
 
--- I sponsor a Pilgrim (Grace gated), or an officer assigns a sponsor.
+-- I sponsor a Wayfarer (Grace gated), or an officer assigns a sponsor.
 function Fellow.Sponsor(pilgrim, sponsor)
   local me = ns.PlayerName()
   sponsor = sponsor and ns.Name(sponsor) or me
@@ -201,7 +105,7 @@ ns.On("ROW_ARRIVED", function(coll, key)
     if ns.SameName(Fellow.NamedSibling(me), d.who) then
       ns.Announce("You and " .. ns.Name(d.who) .. " are shield-siblings.", 1, 0.9, 0.6, "holy")
     else
-      ns.Print(ns.Name(d.who) .. " named you their shield-sibling. Name them in return (My Shard, Bonds) to seal it.")
+      ns.Print(ns.Name(d.who) .. " named you their shield-sibling. Name them in return (Service Record, Bonds and honors) to seal it.")
     end
   elseif d.kind == "sponsor" and ns.SameName(d.who, me) then
     ns.Print(ns.Name(d.by) .. " stands sponsor for you. You will not walk alone.")
@@ -240,23 +144,25 @@ end
 ----------------------------------------------------------------------
 -- Knight and squire: the knight names them, and earns a little for fighting beside them.
 ----------------------------------------------------------------------
+-- Knights and above.
+function Fellow.MayTakeSquire(name) return ns.RankStep(name) >= R.RANK_STEP.knight end
 function Fellow.SquireOf(knight)
+  if not Fellow.MayTakeSquire(knight) then return nil end
   local d = ns.Data.Get("bonds", "squire#" .. ns.NameKey(knight))
   return d and d.squire
 end
 function Fellow.KnightOf(name)
-  for _, d in ns.Data.Each("bonds") do if d.kind == "squire" and ns.SameName(d.squire, name) then return d.by end end
+  for _, d in ns.Data.Each("bonds") do if d.kind == "squire" and ns.SameName(d.squire, name) and Fellow.MayTakeSquire(d.by) then return d.by end end
 end
 function Fellow.TakeSquire(name)
   local me = ns.PlayerName()
   if not name then return ns.Data.Delete("bonds", "squire#" .. ns.NameKey(me)) end
-  local ok, why = ns.Grace.Unlocked(me, "squire")
-  if not ok then return false, why end
+  if not Fellow.MayTakeSquire(me) then return false, "Only Knights and those above them take a squire." end
   if ns.SameName(name, me) then return false, "Choose someone else." end
   local step = ns.RankStep(name)
-  if step == 0 or step > R.RANK_STEP.companion then return false, "A squire is a Pilgrim or a Companion." end
+  if step == 0 or step > R.RANK_STEP.companion then return false, "A squire is a Wayfarer or a Companion." end
   if Fellow.KnightOf(name) then return false, ns.Name(name) .. " already serves " .. ns.Name(Fellow.KnightOf(name)) .. "." end
-  ok = ns.Data.Put("bonds", "squire#" .. ns.NameKey(me), { kind = "squire", by = me, squire = ns.Name(name), at = ns.Now() })
+  local ok = ns.Data.Put("bonds", "squire#" .. ns.NameKey(me), { kind = "squire", by = me, squire = ns.Name(name), at = ns.Now() })
   if ok then ns.Data.Chronicle("squire", ns.Name(name) .. " is taken as squire by " .. me .. ".") end
   return ok
 end
@@ -297,7 +203,7 @@ function Fellow.EarnMark(key, lit)
   local me, def, st = ns.PlayerName(), R.SHRINE[key], ns.Shrines.State(key)
   if not def or not st.active or Fellow.MarksOf(me)[key] then return false end
   if not (lit or st.lit) then
-    ns.Print("The lamp at " .. def.name .. " is dark. Pray here while it's lit, and you earn a pilgrim's mark.")
+    ns.Print("The lamp at " .. def.name .. " is dark. Say the Oath here while it's lit, and you earn a pilgrim's mark.")
     return false
   end
   if not ns.Data.Put("marks", ns.NameKey(me) .. "#" .. key, { who = me, shrine = key, at = ns.Now() }) then return false end
@@ -367,8 +273,5 @@ ns.On("DATA_READY", function()
   if C_Timer then
     C_Timer.NewTicker(300, function() ns.Try("Fellow.UpdateProfile", Fellow.UpdateProfile) end)
   end
-end)
-ns.On("DATA_CHANGED", function(what)
-  if what == "chapters" and C_Timer then C_Timer.After(1, function() ns.Try("Fellow.UpdateProfile", Fellow.UpdateProfile) end) end
 end)
 ns.RegisterEvent("HEARTHSTONE_BOUND", function() if C_Timer then C_Timer.After(1, Fellow.UpdateProfile) end end)

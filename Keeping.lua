@@ -1,4 +1,4 @@
--- Shieldshard: keeping one's place. Pilgrimage leave, promotions noted, and a word before Grace fades below
+-- Shieldshard: keeping one's place. Sabbaticals, promotions noted, and a word before Grace fades below
 -- what a rank asks. Absence is never punished: only drifting off without a word can make a member waver.
 --   leaves  { who, from, till, ended, by, at }
 local ADDON, ns = ...
@@ -65,7 +65,7 @@ function Keeping.Leave(weeks, name)
   local own = ns.NameKey(name) == ns.NameKey(me)
   if not own and not ns.IAmOfficer() then return false, "Only an officer can enter another member's leave." end
   if not ns.IsGuildmate(name) then return false, "They aren't on the roster." end
-  if Grace.OnLeave(name) then return false, (own and "You are" or ns.Name(name) .. " is") .. " already on pilgrimage." end
+  if Grace.OnLeave(name) then return false, (own and "You are" or ns.Name(name) .. " is") .. " already on sabbatical." end
   local rel = ns.War.Relic()
   if rel.state == "borne" and ns.SameName(rel.bearer, name) then return false, "The Grail must pass to another first." end
   if not ns.IAmOfficer() then
@@ -77,14 +77,14 @@ function Keeping.Leave(weeks, name)
   end
   local t = ns.Now()
   if not ns.Data.Put("leaves", ns.NewId(), { who = name, from = t, till = t + weeks * 7 * 86400, by = me, at = t }) then return false, "The shard would not write it." end
-  ns.Data.Chronicle("pilgrimage", ns.Name(name) .. " goes on pilgrimage until " .. ns.FormatDate(t + weeks * 7 * 86400) .. ".")
+  ns.Data.Chronicle("sabbatical", ns.Name(name) .. " takes a sabbatical until " .. ns.FormatDate(t + weeks * 7 * 86400) .. ".")
   return true
 end
 
 function Keeping.Return(quiet)
   local me = ns.PlayerName()
   local l = Grace.OnLeave(me)
-  if not l then return false, "You aren't on pilgrimage." end
+  if not l then return false, "You aren't on sabbatical." end
   local d = ns.Data.Get("leaves", l.key)
   local c = {}
   for k, v in pairs(d) do c[k] = v end
@@ -92,7 +92,7 @@ function Keeping.Return(quiet)
   local ok = ns.Data.Put("leaves", l.key, c) -- the member may always end their own leave (Data.TAKEOVER)
   if ok then
     ns.Announce("Welcome back to the road.", 1, 0.9, 0.6, "bell")
-    ns.Data.Chronicle("pilgrimage", me .. " has returned from pilgrimage. The Order welcomes them home.")
+    ns.Data.Chronicle("sabbatical", me .. " has returned from sabbatical. The Order welcomes them home.")
   end
   return ok
 end
@@ -107,7 +107,7 @@ ns.On("ROW_ARRIVED", function(coll, key)
   if coll ~= "leaves" then return end
   local d = ns.Data.Get("leaves", key)
   if d and type(d.ended) == "number" and ns.Now() - d.ended < 600 then
-    ns.Announce(ns.Name(d.who) .. " has returned from pilgrimage.", 1, 0.9, 0.6, "bell")
+    ns.Announce(ns.Name(d.who) .. " has returned from sabbatical.", 1, 0.9, 0.6, "bell")
   end
 end)
 
@@ -159,7 +159,7 @@ function Keeping.Warn()
   local short = math.max(1, need - Grace.At(me, ns.Now() + R.WARN_DAYS * 86400).total)
   ns.Announce("Your light is dimming.", 1, 0.8, 0.45, "chime")
   ns.Print("In about " .. left .. (left == 1 and " day" or " days") .. " your Grace will fade below what a " .. rank .. " keeps. " .. short ..
-    " Grace in the next two weeks holds it. Going away? Declare a pilgrimage on My Shard, and it won't fade.")
+    " Grace in the next two weeks holds it. Going away? Take a sabbatical on your Service Record, and it won't fade.")
   return "dim"
 end
 

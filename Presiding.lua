@@ -111,7 +111,7 @@ function Preside.Close(key, confirm)
     -- a roll call at a moot credits the moot to everyone present
     if ns.Herald then
       for _, c in ipairs(ns.Herald.Calls(1)) do
-        if c.d.kind == "moot" and not c.d.credited and ns.Now() - (c.d.at or 0) < 6 * 3600 then
+        if c.d.kind == "moot" and not c.d.credited and not c.d.cleared and ns.Now() - (c.d.at or 0) < 6 * 3600 then
           local set = { [ns.PlayerName()] = true }
           for _, p in ipairs(present) do set[p] = true end
           local ok, n = ns.Herald.Credit(c.key, set)

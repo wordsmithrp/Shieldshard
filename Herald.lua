@@ -9,7 +9,7 @@ ns.Herald = Herald
 local R = ns.Rules
 
 -- Who may make a call of this kind.
--- `chapter` (optional) limits the call to one chapter: that chapter's Preceptor may make it too.
+-- `chapter`: only calls from shards older than 0.28.0 carry one, made by a Castellan. They still stand.
 function Herald.MayCall(name, kind, chapter)
   local def = R.CALL[kind or ""]
   if not def then return false end
@@ -20,18 +20,14 @@ function Herald.MayCall(name, kind, chapter)
   return chapter ~= nil and ns.Data.HoldsOffice(name, "preceptor:" .. chapter)
 end
 
--- Who may credit attendance at a call: officers, and a chapter's own Preceptor for that chapter's calls.
+-- Who may credit attendance at a call: officers (and a Castellan's own call, from an older shard).
 function Herald.MayCredit(name, d)
   if ns.IsOfficer(name) then return true end
   return type(d) == "table" and d.chapter ~= nil and ns.Data.HoldsOffice(name, "preceptor:" .. d.chapter)
 end
 
--- Is this call meant for me? (a chapter call reaches only that chapter, and whoever made it)
-function Herald.ForMe(d)
-  if not d.chapter then return true end
-  local me = ns.PlayerName()
-  return ns.SameName(d.by, me) or ns.Fellowship.ChapterOf(me) == d.chapter
-end
+-- Every call is for the whole Order.
+function Herald.ForMe() return true end
 
 function Herald.Calls(days)
   local list, t = {}, ns.Now()
@@ -62,7 +58,7 @@ end
 local function showAlert(d)
   local def = R.CALL[d.kind]
   if not def then return end
-  local title = d.chapter and (def.title .. " (" .. ns.Fellowship.ChapterName(d.chapter):upper() .. ")") or def.title
+  local title = def.title
   local line = title .. ": " .. (d.text or "")
   if RaidNotice_AddMessage and RaidWarningFrame then
     pcall(RaidNotice_AddMessage, RaidWarningFrame, line, { r = def.r, g = def.g, b = def.b })
@@ -92,25 +88,24 @@ local function ask(callKey, d)
 end
 
 local lastCall = 0
-function Herald.Call(kind, text, chapter)
+function Herald.Call(kind, text)
   local me = ns.PlayerName()
   local def = R.CALL[kind]
   if not def then return false, "No such call." end
-  if kind == "moot" then chapter = nil end
-  if not Herald.MayCall(me, kind, chapter) then
+  if not Herald.MayCall(me, kind) then
     return false, def.who == "moot" and "Only the High Clerist or the Seneschal calls the moot." or
-      "Only officers, the Marshal, the Herald and a chapter's own Castellan make calls."
+      "Only officers, the Marshal and the Herald make calls."
   end
   text = ns.Clean(text, 180)
   if text == "" then return false, "Say where and when." end
   if GetTime() - lastCall < 10 then return false, "Wait a few seconds between calls." end
   lastCall = GetTime()
   local key = ns.NewId()
-  local d = { kind = kind, text = text, by = me, at = ns.Now(), chapter = chapter }
+  local d = { kind = kind, text = text, by = me, at = ns.Now() }
   local ok = ns.Data.Put("calls", key, d)
   if ok then
     showAlert(d)
-    ns.Data.Chronicle("call", def.name .. (chapter and (" of the " .. ns.Fellowship.ChapterName(chapter)) or "") .. " called by " .. me .. ": " .. text)
+    ns.Data.Chronicle("call", def.name .. " called by " .. me .. ": " .. text)
   end
   return ok
 end
@@ -119,9 +114,10 @@ end
 function Herald.Credit(callKey, names)
   local d = ns.Data.Get("calls", callKey)
   if not d then return false end
-  if not Herald.MayCredit(ns.PlayerName(), d) then return false, "Officers, and a chapter's Castellan for its own calls, credit attendance." end
+  if not Herald.MayCredit(ns.PlayerName(), d) then return false, "Officers credit attendance." end
   local def = R.CALL[d.kind]
   if not def or not def.grace then return false, "This call carries no Grace." end
+  if d.cleared then return false, "This call was cleared from the board." end
   if d.credited then return false, "Attendance for this call was already credited." end
   local n, present = 0, {}
   for name, on in pairs(names) do
@@ -142,7 +138,7 @@ end
 ns.On("ROW_ARRIVED", function(coll, key)
   if coll ~= "calls" then return end
   local d = ns.Data.Get("calls", key)
-  if not d or d.credited or ns.Now() - (d.at or 0) > 300 or not Herald.ForMe(d) then return end
+  if not d or d.credited or d.cleared or ns.Now() - (d.at or 0) > 300 or not Herald.ForMe(d) then return end
   showAlert(d)
   ask(key, d)
 end)
@@ -152,7 +148,7 @@ ns.On("DATA_READY", function()
   if not C_Timer then return end
   C_Timer.After(45, function()
     for _, c in ipairs(Herald.Calls(1)) do
-      if ns.Now() - (c.d.at or 0) < R.CALL_POPUP_MINUTES * 60 and not c.d.credited and Herald.ForMe(c.d) then
+      if ns.Now() - (c.d.at or 0) < R.CALL_POPUP_MINUTES * 60 and not c.d.credited and not c.d.cleared and Herald.ForMe(c.d) then
         ask(c.key, c.d)
         break
       end

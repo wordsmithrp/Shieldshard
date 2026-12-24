@@ -1,5 +1,5 @@
 -- Shieldshard: the Roll of Honor and The Order tabs, the shrine's own page, and the dialogs for debts, rites,
--- offerings, relics, signs and pilgrimage.
+-- offerings, relics, signs and sabbaticals.
 local ADDON, ns = ...
 local UI, R = ns.UI, ns.Rules
 
@@ -37,10 +37,17 @@ function UI.Editor(spec)
     f.title:SetPoint("TOP", 0, -18)
     f.text = UI.Label(f, "", "GameFontHighlightSmall", 516)
     f.text:SetPoint("TOPLEFT", 22, -44)
+    f.subjectLabel = UI.Label(f, "Subject", "GameFontNormal")
+    f.subjectLabel:SetPoint("TOPLEFT", f.text, "BOTTOMLEFT", 0, -14)
+    f.subject = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+    f.subject:SetSize(430, 22)
+    f.subject:SetPoint("TOPLEFT", f.text, "BOTTOMLEFT", 74, -9)
+    f.subject:SetAutoFocus(false)
+    f.subject:SetMaxLetters(80)
+    f.subject:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     local box = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    f.box = box
     UI.Backdrop(box, true)
-    box:SetPoint("TOPLEFT", f.text, "BOTTOMLEFT", -4, -8)
-    box:SetPoint("BOTTOMRIGHT", -18, 50)
     local scroll = CreateFrame("ScrollFrame", nil, box, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 8, -8)
     scroll:SetPoint("BOTTOMRIGHT", -28, 8)
@@ -64,12 +71,18 @@ function UI.Editor(spec)
   local f = editor
   f.title:SetText(spec.title or "")
   f.text:SetText(spec.text or "")
+  f.subject:SetShown(spec.subject ~= nil)
+  f.subjectLabel:SetShown(spec.subject ~= nil)
+  f.subject:SetText(spec.subject or "")
+  f.box:ClearAllPoints()
+  f.box:SetPoint("TOPLEFT", f.text, "BOTTOMLEFT", -4, spec.subject and -38 or -8)
+  f.box:SetPoint("BOTTOMRIGHT", -18, 50)
   f.edit:SetMaxLetters(spec.max or 1200)
   f.edit:SetText(spec.value or "")
   f.save:SetText(spec.label or "Save")
-  f.save:SetScript("OnClick", function() if spec.save(f.edit:GetText() or "") ~= true then f:Hide() end end)
+  f.save:SetScript("OnClick", function() if spec.save(f.edit:GetText() or "", f.subject:GetText() or "") ~= true then f:Hide() end end)
   f:Show()
-  f.edit:SetFocus()
+  if spec.subject then f.subject:SetFocus() else f.edit:SetFocus() end
 end
 
 ----------------------------------------------------------------------
@@ -77,7 +90,7 @@ end
 ----------------------------------------------------------------------
 function UI.OfferDebt(o)
   if UI.DialogOpen() then
-    ns.Print("Slain by " .. tostring(o.slayer) .. ". Declare a Blood Debt from the Book, or type /shard debt, within a day.")
+    ns.Print("Slain by " .. tostring(o.slayer) .. ". Declare a Blood Debt under Actions, War, or type /shard debt, within a day.")
     return
   end
   UI.DeclareDebt(o)
@@ -88,7 +101,7 @@ function UI.DeclareDebt(o)
   local f = not (o and o.slayer) and ns.War.LastAttacker(300)
   UI.Form({ title = "A Blood Debt", width = 440, input = o and o.slayer or f and f.name or "",
     text = (o and o.slayer and (o.slayer .. " slew you in " .. tostring(o.zone) .. ". ") or "Who slew you? ") ..
-      "Declare a Blood Debt, and it stands until a brother or sister pays it.\n" .. GREY .. "Check the name (First Surname). You have a day to decide.|r",
+      "Declare a Blood Debt, and it stands a month, or until a brother or sister pays it.\n" .. GREY .. "Check the name (First Surname). You have a day to decide.|r",
     buttons = {
       { "Declare a Blood Debt", function(_, name)
         if ns.Trim(name or "") == "" then ns.Print("Name your slayer."); return true end
@@ -101,8 +114,8 @@ end
 local function debtLine(e)
   local d = e.d
   local n = ns.Treasury.Bounty(e.key)
-  return (ns.War.IsOldDebt(d) and "|cffff5040Old Debt|r " or "") .. "|cffff7050" .. ns.Name(d.slayer) .. "|r for " .. ns.Name(d.victim) ..
-    "  " .. GREY .. ns.Ago(d.at) .. "|r" .. (n > 0 and ("  " .. GOLD .. "bounty " .. n .. "|r") or "") .. (d.ask and ("  " .. GREEN .. "release asked|r") or "")
+  return "|cffff7050" .. ns.Name(d.slayer) .. "|r for " .. ns.Name(d.victim) ..
+    "  " .. GREY .. ns.Ago(d.at) .. (d.declared and ", " .. ns.Left(d.at + R.DEBT_DAYS * 86400) or "") .. "|r" .. (n > 0 and ("  " .. GOLD .. "bounty " .. n .. "|r") or "") .. (d.ask and ("  " .. GREEN .. "release asked|r") or "")
 end
 UI.DebtLine = debtLine
 
@@ -222,8 +235,11 @@ function UI.ShrineLore(key)
     or "The lamp is dark."
   local me = ns.PlayerName()
   if st.active then
-    lines[#lines + 1] = ns.Fellowship.MarksOf(me)[key] and (GREY .. "You have your pilgrim's mark from here (" .. ns.Fellowship.MarkTally(me) .. ").|r")
-      or (GREY .. "Pray here while the lamp is lit, and you earn a pilgrim's mark (" .. ns.Fellowship.MarkTally(me) .. ").|r")
+    if ns.Fellowship.MarksOf(me)[key] then lines[#lines + 1] = UI.STAR .. GREY .. "You hold its pilgrim's mark (" .. ns.Fellowship.MarkTally(me) .. ").|r"
+    else
+      lines[#lines + 1] = "\n" .. GOLD .. "You hold no mark from this shrine yet.|r Say the Oath here, to its end, " .. (st.lit and "while the lamp burns" or "once the lamp is lit (the rite that lights it holds the Oath, so it counts)") ..
+        ", and the shard gives you its pilgrim's mark: a star beside its name, and one on your arms. " .. R.MARKS_NEEDED .. " complete the pilgrimage. You hold " .. ns.Fellowship.MarkTally(me) .. "."
+    end
   end
   local near = ns.Shrines.Here() == key
   local buttons = {}
@@ -306,17 +322,6 @@ function OFFER.feast()
 end
 function OFFER.rename() UI.MyTitles() end
 function OFFER.bounty() UI.DebtsDialog() end
-function OFFER.chest()
-  local opts = {}
-  for _, g in ipairs(ns.Treasury.Goals()) do opts[#opts + 1] = { g.d.name .. "  " .. GOLD .. g.have .. " of " .. g.d.need .. "|r", g.key } end
-  if #opts == 0 then UI.Info("The common chest", "The High Clerist has set no goal for it yet."); return end
-  UI.Form({ title = "The common chest", width = 480, options = opts, default = opts[1][2], input = "10",
-    text = "Give toward the Order's work. What is given here never fades.", buttons = { { "Give", function(k, n)
-      if not k then return true end
-      return tell(ns.Treasury.Give(k, n))
-    end }, { "Cancel" } } })
-end
-
 function UI.OfferingsDialog()
   local function cost(s) return "  " .. GOLD .. -R.SOURCES[s].pts .. "|r" end
   UI.Form({ title = "Offerings", width = 480, text = "Grace buys honor, scenes and a say in things. You can only give what is above what your rank keeps.",
@@ -326,8 +331,7 @@ function UI.OfferingsDialog()
       { "Call the Hunt on a foe" .. cost("hunt"), "hunt" },
       { "Endow a feast" .. cost("endowed"), "feast" },
       { "Make an epithet your own" .. cost("renamed"), "rename" },
-      { "Pledge a bounty on a Blood Debt" .. GREY .. "  up to " .. R.SOURCES.pledged.most .. "|r", "bounty" },
-      { "Give to the common chest" .. GREY .. "  any amount|r", "chest" } },
+      { "Pledge a bounty on a Blood Debt" .. GREY .. "  up to " .. R.SOURCES.pledged.most .. "|r", "bounty" } },
     buttons = { { "Next", function(k)
       if not k then return true end
       after(OFFER[k])
@@ -348,7 +352,6 @@ function UI.UnlocksDialog()
     after(function()
       if k == "rites" then UI.RitesDialog() elseif k == "signs" then UI.SignsDialog()
       elseif k == "verse" then pickShrine("A verse", "For which shrine?", UI.OfferVerse)
-      elseif k == "squire" then UI.SquireDialog()
       else
         UI.Form({ title = "A question for the Moot", width = 460, input = "", text = "The officer who presides at the next vote will see it.",
           buttons = { { "Propose it", function(_, t) return tell(ns.Treasury.Ask(t), nil, "Your question is laid before the Order.") end }, { "Cancel" } } })
@@ -365,80 +368,13 @@ function UI.SquireDialog()
     if s > 0 and s <= R.RANK_STEP.companion then opts[#opts + 1] = o end
   end
   UI.Form({ title = "Your squire", width = 420, options = opts, text = (cur and ("Now: " .. ns.Name(cur) .. ". ") or "") ..
-    "A Pilgrim or Companion to ride at your side. You earn a little Grace for each fight you win together.", buttons = {
+    "A Wayfarer or Companion to ride at your side. You earn a little Grace for each fight you win together.", buttons = {
       { "Take as squire", function(w) if not w then return true end return tell(ns.Fellowship.TakeSquire(w)) end },
       { "Release", function() ns.Fellowship.TakeSquire(nil) end }, { "Cancel" } } })
 end
 
 ----------------------------------------------------------------------
--- Relics
-----------------------------------------------------------------------
-function UI.RelicsDialog()
-  local opts, officer = {}, ns.IAmOfficer()
-  for _, r in ipairs(ns.Relics.All()) do
-    opts[#opts + 1] = { GOLD .. r.d.name .. "|r  " .. (r.d.bearer and ("borne by " .. ns.Name(r.d.bearer)) or GREY .. "in keeping|r"), r.key }
-  end
-  if officer then for _, r in ipairs(ns.Relics.All(true)) do opts[#opts + 1] = { GREEN .. "Offered:|r " .. r.d.name .. " by " .. ns.Name(r.d.by), r.key } end end
-  local buttons = { { "Open", function(k) if not k then return true end after(function() UI.RelicDialog(k) end) end } }
-  local function make(title, text, label, fn)
-    after(function()
-      UI.Form({ title = title, width = 440, input = "", text = text, buttons = { { "Next", function(_, name)
-        if ns.Trim(name or "") == "" then return true end
-        after(function()
-          UI.Form({ title = name, width = 460, input = "", text = "Its tale so far, in a line: where it came from, and whose it was.",
-            buttons = { { label, function(_, tale) return tell(fn(name, tale)) end }, { "Cancel" } } })
-        end)
-      end }, { "Cancel" } } })
-    end)
-  end
-  if officer then buttons[#buttons + 1] = { "Enter a relic", function() make("A new relic", "Its name:", "Enter it", ns.Relics.Make) end }
-  else buttons[#buttons + 1] = { "Leave one to the Order", function() make("Leave a relic", "What do you leave to the Order? Its name:", "Leave it", ns.Relics.Leave) end } end
-  buttons[#buttons + 1] = { "Close" }
-  UI.Form({ title = "The relics of the Order", width = 500, options = #opts > 0 and opts or nil,
-    text = #opts > 0 and "Each keeps its own history: every bearer, and what they did with it in hand." or "The Order has no relics yet.", buttons = buttons })
-end
-
-function UI.RelicDialog(key)
-  local d = ns.Data.Get("relics", key)
-  if not d then return end
-  local mine = d.bearer and ns.NameKey(d.bearer) == ns.NameKey(me())
-  if d.offered then
-    UI.Form({ title = d.name, width = 460, text = "Left to the Order by " .. ns.Name(d.by) .. (d.tale ~= "" and (".\n\n" .. d.tale) or "."),
-      buttons = { { "Take it in", function() return tell(ns.Relics.Accept(key, true)) end }, { "Turn it away", function() ns.Relics.Accept(key, false) end }, { "Later" } } })
-    return
-  end
-  local hist = ns.Relics.History(key)
-  local lines = {}
-  for i = math.max(1, #hist - 11), #hist do
-    local h = hist[i].d
-    lines[#lines + 1] = GREY .. ns.FormatDate(h.at) .. "|r  " .. (h.kind == "scar" and RED or h.kind == "deed" and GOLD or "|cffd8d0b8") .. h.text .. "|r"
-  end
-  if #hist > 12 then table.insert(lines, 1, GREY .. "... " .. (#hist - 12) .. " earlier pages (Whole story)|r") end
-  local buttons = {}
-  if mine or ns.IAmOfficer() then
-    buttons[#buttons + 1] = { mine and "Pass it on" or "Give it", function()
-      after(function()
-        UI.Form({ title = d.name, width = 440, options = UI.MemberOptions(false), input = "", text = "Who bears it next? You may add a word for them (it stays in its history).",
-          buttons = { { "Give it", function(w, t) if not w then return true end return tell(ns.Relics.Give(key, w, t)) end }, { "Cancel" } } })
-      end)
-    end }
-    if d.bearer then buttons[#buttons + 1] = { "Lay it up", function() return tell(ns.Relics.Give(key, nil)) end } end
-  end
-  buttons[#buttons + 1] = { "Whole story", function()
-    local all = {}
-    for _, h in ipairs(hist) do all[#all + 1] = ns.FormatDate(h.d.at) .. "  " .. h.d.text end
-    after(function() UI.CopyBox(d.name, table.concat(all, "\n")) end)
-  end }
-  if ns.IAmOfficer() then buttons[#buttons + 1] = { "Strike it", function()
-    after(function() UI.Confirm("Strike " .. d.name .. " from the relics of the Order?", function() ns.Relics.Unmake(key) end, "Strike it") end)
-  end } end
-  buttons[#buttons + 1] = { "Close" }
-  UI.Form({ title = d.name, width = 580, text = (d.bearer and ("Borne by " .. ns.Name(d.bearer) .. " since " .. ns.FormatDate(d.since) .. ".") or "In keeping.") ..
-    "\n\n" .. table.concat(lines, "\n"), buttons = buttons })
-end
-
-----------------------------------------------------------------------
--- Road signs and pilgrimage
+-- Road signs and sabbaticals
 ----------------------------------------------------------------------
 function UI.SignsDialog()
   local opts = {}
@@ -460,14 +396,14 @@ function UI.LeaveDialog(name)
   local own = not name or ns.SameName(name, me())
   local l = ns.Grace.OnLeave(name or me())
   if l and own then
-    UI.Form({ title = "On pilgrimage", width = 420, text = "You are away until " .. ns.FormatDate(l.till) .. ". Your Grace doesn't fade.",
+    UI.Form({ title = "On sabbatical", width = 420, text = "You are away until " .. ns.FormatDate(l.till) .. ". Your Grace doesn't fade.",
       buttons = { { "I have returned", function() return tell(ns.Keeping.Return()) end }, { "Not yet" } } })
     return
   end
-  UI.Form({ title = own and "Go on pilgrimage" or ("Leave for " .. ns.Short(name)), width = 460, default = 2,
+  UI.Form({ title = own and "Take a sabbatical" or ("Leave for " .. ns.Short(name)), width = 460, default = 2,
     options = { { "One week", 1 }, { "Two weeks", 2 }, { "Three weeks", 3 }, { "Four weeks", 4 } },
     text = (own and "Your" or "Their") .. " Grace won't fade, and those weeks don't count against " .. (own and "your" or "their") ..
-      " standing. The Roll shows only that " .. (own and "you are" or "they are") .. " away, and until when. It ends early when " ..
+      " standing. The Roster shows only that " .. (own and "you are" or "they are") .. " away, and until when. It ends early when " ..
       (own and "you return" or "they return") .. ", or next earn" .. (own and "" or "") .. " Grace.",
     buttons = { { own and "Set out" or "Enter it", function(w) return tell(ns.Keeping.Leave(w, not own and name or nil)) end }, { "Cancel" } } })
 end
@@ -478,8 +414,8 @@ end
 local when, view = "season", "titles"
 local WHEN = { season = "This season", month = "This month", all = "All time" }
 local NEXT = { season = "month", month = "all", all = "season" }
-local VIEWS = { titles = "Titles", chapters = "By chapter", laurels = "Laurels", horde = "The Horde" }
-local NEXTV = { titles = "chapters", chapters = "laurels", laurels = "horde", horde = "titles" }
+local VIEWS = { titles = "Titles", laurels = "Laurels", horde = "The Horde" }
+local NEXTV = { titles = "laurels", laurels = "horde", horde = "titles" }
 
 local function buildHonor(p)
   p.list = UI.List(p, { { "Title", 170 }, { "Held by", 180 }, { "", 190 } }, function(x) UI.HonorDialog(x) end)
@@ -518,18 +454,6 @@ local function refreshHonor(p)
           second and (GREY .. "then|r " .. ns.Short(second.name) .. " " .. second.n) or "" } }
       end
     end
-  elseif view == "chapters" then
-    local n = {}
-    for _, x in pairs(ns.Honor.Holders()) do
-      if not x.h.wry then
-        local c = ns.Fellowship.ChapterOf(x.name) or "none"
-        n[c] = n[c] or { n = 0, list = {} }
-        n[c].n = n[c].n + 1
-        table.insert(n[c].list, x.h.text)
-      end
-    end
-    for c, x in pairs(n) do table.sort(x.list); rows[#rows + 1] = { n = x.n, cells = { GOLD .. ns.Fellowship.ChapterName(c) .. "|r", x.n .. (x.n == 1 and " title" or " titles"), table.concat(x.list, ", ") } } end
-    table.sort(rows, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.cells[1] < b.cells[1] end)
   elseif view == "laurels" then
     local by = {}
     for _, d in ns.Data.Each("laurels") do
@@ -614,91 +538,6 @@ function UI.NameFoeDialog()
     { "Let the shard decide", function(_, foe) ns.Honor.NameFoe(foe, nil) end }, { "Cancel" } } })
 end
 
-----------------------------------------------------------------------
--- The Order: the chest, the hunts, the relics, who is away
-----------------------------------------------------------------------
-local function buildOrder(p)
-  p.text = UI.TextBox(p)
-  p.text:SetPoint("TOPLEFT")
-  p.text:SetPoint("BOTTOMRIGHT", 0, 64)
-  local defs = { { "Offerings", "OfferingsDialog" }, { "What Grace opens", "UnlocksDialog" }, { "Relics", "RelicsDialog" }, { "Call and response", "RitesDialog" },
-    { "Road signs", "SignsDialog" }, { "Blood Debts", "DebtsDialog" }, { "The common chest", "ChestDialog" }, { "Verses offered", "VersesDialog" } }
-  p.b = {}
-  for i, d in ipairs(defs) do
-    local b = UI.Button(p, d[1], 132, 24, function() UI[d[2]]() end)
-    b:SetPoint("BOTTOMLEFT", ((i - 1) % 4) * 138, i <= 4 and 32 or 2)
-    p.b[d[2]] = b
-  end
-end
-
-local function refreshOrder(p)
-  local hc = ns.IsHighClerist(me())
-  p.b.VersesDialog:SetShown(hc)
-  p.b.ChestDialog:SetText(hc and "The chest" or "Give to the chest")
-  local g, out = ns.Grace.Compute(me()), {}
-  local keep = ns.IAmOfficer() and ns.Grace.AutoFloor(me()) or ns.Grace.RankNeed(me())
-  keep = math.max(keep, g.hand or 0)
-  out[#out + 1] = GOLD .. "Yours to give|r  " .. math.max(0, g.total - keep) .. " Grace above what your rank keeps"
-  out[#out + 1] = ""
-  out[#out + 1] = GOLD .. "The common chest|r"
-  local goals = ns.Treasury.Goals()
-  for _, x in ipairs(goals) do
-    local by = {}
-    for w, n in pairs(x.by) do by[#by + 1] = { w, n } end
-    table.sort(by, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
-    for i, q in ipairs(by) do by[i] = ns.Short(q[1]) .. " " .. q[2] end
-    out[#out + 1] = "  " .. x.d.name .. ": " .. (x.have >= x.d.need and GREEN .. "full|r" or (x.have .. " of " .. x.d.need)) .. (#by > 0 and ("  " .. GREY .. table.concat(by, ", ") .. "|r") or "")
-  end
-  if #goals == 0 then out[#out + 1] = "  " .. GREY .. "No goal is set.|r" end
-  out[#out + 1] = ""
-  out[#out + 1] = GOLD .. "The Hunt|r"
-  local hunts = ns.Treasury.Hunts()
-  for _, h in ipairs(hunts) do out[#out + 1] = "  |cffff7050" .. h.d.foe .. "|r, called by " .. ns.Name(h.d.who) .. ", " .. ns.Left(h.d.till) end
-  if #hunts == 0 then out[#out + 1] = "  " .. GREY .. "No Hunt is called.|r" end
-  out[#out + 1] = ""
-  out[#out + 1] = GOLD .. "Relics|r"
-  local relics = ns.Relics.All()
-  for _, r in ipairs(relics) do out[#out + 1] = "  " .. r.d.name .. ": " .. (r.d.bearer and ("borne by " .. ns.Name(r.d.bearer)) or GREY .. "in keeping|r") end
-  if #relics == 0 then out[#out + 1] = "  " .. GREY .. "None yet.|r" end
-  out[#out + 1] = ""
-  out[#out + 1] = GOLD .. "On pilgrimage|r"
-  local any = false
-  for _, n in ipairs(ns.rosterList) do
-    local l = ns.Grace.OnLeave(n)
-    if l then any = true; out[#out + 1] = "  " .. ns.ColorName(n) .. ", until " .. ns.FormatDate(l.till) end
-  end
-  if not any then out[#out + 1] = "  " .. GREY .. "Everyone is on the road.|r" end
-  local signs = ns.Signs.All()
-  if #signs > 0 then
-    out[#out + 1] = ""
-    out[#out + 1] = GOLD .. "Road signs|r"
-    for _, s in ipairs(signs) do out[#out + 1] = "  \"" .. s.d.text .. "\"  " .. GREY .. tostring(s.d.zone) .. ", " .. ns.Short(s.d.who) .. "|r" end
-  end
-  p.text:SetText(table.concat(out, "\n"))
-end
-
-function UI.ChestDialog()
-  if not ns.IsHighClerist(me()) then return OFFER.chest() end
-  UI.Form({ title = "The common chest", width = 440, text = "Give to it, open it toward a new goal, or close one.", buttons = {
-    { "Give", function() after(OFFER.chest) end },
-    { "New goal", function() after(function()
-      UI.Form({ title = "A goal for the chest", width = 440, input = "", text = "What is the Order giving toward? \"A shrine at Dun Garok\"", buttons = { { "Next", function(_, name)
-        if ns.Trim(name or "") == "" then return true end
-        after(function()
-          UI.Form({ title = name, width = 400, input = "100", text = "How much Grace will it take?", buttons = { { "Open the chest", function(_, n) return tell(ns.Treasury.SetGoal(name, n)) end }, { "Cancel" } } })
-        end)
-      end }, { "Cancel" } } })
-    end) end },
-    { "Close a goal", function() after(function()
-      local opts = {}
-      for _, x in ipairs(ns.Treasury.Goals()) do opts[#opts + 1] = { x.d.name .. "  " .. x.have .. " of " .. x.d.need, x.key } end
-      if #opts == 0 then UI.Info("The common chest", "No goal is set."); return end
-      UI.Form({ title = "Close a goal", width = 440, options = opts, text = "Its work is done, or put aside. What was given stays given.",
-        buttons = { { "Close it", function(k) if not k then return true end ns.Treasury.CloseGoal(k); UI.Refresh() end }, { "Cancel" } } })
-    end) end },
-    { "Cancel" } } })
-end
-
 function UI.VersesDialog()
   local opts = {}
   for _, v in ipairs(ns.Treasury.Verses()) do opts[#opts + 1] = { R.SHRINE[v.d.shrine].name .. ", " .. ns.Short(v.d.who) .. ": " .. v.d.text, v.key } end
@@ -710,5 +549,4 @@ end
 
 UI.ExtraTabs = {
   { key = "honor", name = "The Roll of Honor", build = buildHonor, refresh = refreshHonor, after = "roll" },
-  { key = "order", name = "The Order", build = buildOrder, refresh = refreshOrder, after = "honor" },
 }
